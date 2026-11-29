@@ -131,6 +131,37 @@ OptionMenu "DoomVROptions" protected
 	Submenu "Hands and Weapons", "DoomVRHands"
 	Submenu "Physical Play", "DoomVRPhysical"
 	Submenu "HUD and Menu Screen", "DoomVRScreens"
+	StaticText " "
+	Submenu "Cheats", "DoomVRCheats"
+}
+
+// Cheats, from the headset: no keyboard needed. The engine's own console
+// commands; each says on screen what it did, and refuses in co-op and on
+// Nightmare (the engine's own rule), saying so.
+OptionValue "DoomVRMapCheat"
+{
+	0, "Off"
+	1, "Whole map"
+	2, "Whole map and everything on it"
+}
+
+OptionMenu "DoomVRCheats" protected
+{
+	Title "Cheats"
+	StaticText "In a level, single player (not on Nightmare or in co-op)"
+	StaticText " "
+	Command "God mode (on or off)", "god"
+	Command "Buddha mode: hurt but never killed (on or off)", "buddha"
+	Command "Give everything (weapons, ammo, armor, keys)", "give all"
+	Command "Full health", "give health"
+	Command "Full ammo", "give ammo"
+	Command "All keys", "give keys"
+	StaticText " "
+	Command "Walk through walls (on or off)", "noclip"
+	Command "Fly (on or off)", "fly"
+	Command "Monsters ignore you (on or off)", "notarget"
+	Command "Kill every monster in this level", "kill monsters"
+	Option "Automap shows", "am_cheat", "DoomVRMapCheat"
 }
 
 OptionMenu "DoomVRMoving" protected
