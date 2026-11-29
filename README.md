@@ -15,8 +15,8 @@ built on [UZDoom](https://github.com/UZDoom/UZDoom) 5.0.1.
 3. Start your VR runtime (Virtual Desktop, SteamVR or Quest Link) and press **PRESS START**, or use
    the **Doom VR** shortcut on your desktop. The game picker opens on Doom; pick any game.
 
-**Installing by hand:** download `Doom-VR-1.3.6-PCVR.zip` from
-[release 1.3.6](https://github.com/GameOrDie007/Doom-VR/releases/tag/v1.3.6), extract it anywhere and run **Setup.bat** in the extracted folder. Own a game somewhere Setup doesn't look? Drop its folder
+**Installing by hand:** download `Doom-VR-1.3.7-PCVR.zip` from
+[release 1.3.7](https://github.com/GameOrDie007/Doom-VR/releases/tag/v1.3.7), extract it anywhere and run **Setup.bat** in the extracted folder. Own a game somewhere Setup doesn't look? Drop its folder
 onto Setup.bat.
 
 You need Windows 10 or 11 (64-bit), a PC VR headset with an OpenXR runtime, a graphics card that
@@ -43,7 +43,7 @@ fits come from your PC's Doom VR install, so install the PC version first.
    time, put the headset on and choose Allow.
 3. On the headset: Library, Unknown Sources, **Doom VR**.
 
-By hand: download `Doom-VR-1.3.6-Quest.zip` from [Releases](../../releases), unzip it on your PC and
+By hand: download `Doom-VR-1.3.7-Quest.zip` from [Releases](../../releases), unzip it on your PC and
 double-click **Setup.bat**. The headset needs Developer mode, turned on once in the Meta Horizon
 phone app; the download's README walks through it. Run the installer or Setup again after an
 update: it copies only what changed and keeps your saved games and settings.
@@ -119,6 +119,10 @@ The same download runs on a Valve Steam Frame with no PC, in the Frame's own lib
   game picker. A mod in its own folder, or a zip as it comes from GitHub, works too. A WAD with Doom 1 maps plays on Doom, anything else on Doom II; for another game,
   put it in a folder named after that game in the picker (`My WADs\Heretic`). The Modern looks
   that would clash with its own monsters or textures are left out for it.
+- **Setup missed my copy of Doom, Doom II, Heretic or Hexen?** Since 1.3.7 you can put the game's
+  own WAD (DOOM.WAD, DOOM2.WAD, HERETIC.WAD...) in `My WADs` or the `wads` folder, on the PC or
+  straight onto the headset, and Doom VR adds it to the game picker by itself. Running Setup on the PC
+  with the WAD in its `wads` folder also makes that game's hands and 3D guns.
 - **Multiplayer?** Co-op, since 1.3.0: Multiplayer on the main menu, Host a Game or Join a Game.
 - **Are my saves safe?** Yes, and updating keeps them.
 - **What PC do I need?** One that runs PC VR well. On a weaker PC, set Weapon detail to Standard

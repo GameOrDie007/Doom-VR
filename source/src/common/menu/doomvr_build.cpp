@@ -16,6 +16,7 @@
 */
 
 #include <algorithm>
+#include <cctype>
 #include <set>
 #include <string>
 #include <vector>
@@ -425,6 +426,70 @@ bool DoomVR_ModernFits(const char* file, const std::vector<std::string>& tags)
 			if (std::find(p.clashes.begin(), p.clashes.end(), t) != p.clashes.end() || std::find(p.warns.begin(), p.warns.end(), t) != p.warns.end())
 				return false;
 	}
+	return true;
+}
+
+// The Modern VR style for a game that brings these tags: every looks, sounds
+// and music piece in the catalogue that fits it cleanly - each need met
+// ("a|b" either), nothing it clashes with or only mostly works with - in the
+// catalogue's order, each one's tags joining the game's as it goes. Setup's
+// ModernFor, on the lines Setup wrote from the same table.
+std::vector<std::string> DoomVR_ModernForTags(const std::vector<std::string>& tags)
+{
+	std::vector<std::string> out;
+	if (!Load()) return out;
+	std::vector<std::string> have = tags;
+	auto has = [&have](const std::string& t) { return std::find(have.begin(), have.end(), t) != have.end(); };
+	for (auto& p : gPieces)
+	{
+		if (p.kind != "looks" && p.kind != "sounds" && p.kind != "music") continue;
+		if (p.id.rfind("mywads-", 0) == 0) continue;
+		bool ok = true;
+		for (auto& n : p.needs)
+		{
+			bool any = false;
+			for (auto& alt : Split(n, '|')) if (!alt.empty() && has(alt)) any = true;
+			if (!any) ok = false;
+		}
+		for (auto& t : p.clashes) if (has(t)) ok = false;
+		for (auto& t : p.warns) if (has(t)) ok = false;
+		if (!ok) continue;
+		// Its files: the quoted names after each -file.
+		const std::string& a = p.args;
+		for (size_t at = a.find("-file \""); at != std::string::npos; at = a.find("-file \"", at))
+		{
+			const size_t from = at + 7, to = a.find('"', from);
+			if (to == std::string::npos) break;
+			out.push_back(a.substr(from, to - from));
+			at = to + 1;
+		}
+		for (auto& t : p.has) if (!has(t)) have.push_back(t);
+	}
+	return out;
+}
+
+// A game to build on, added to the catalogue as Setup writes one ("base"
+// line, its id from its label as Setup's IdOf makes it). Setup run again
+// writes the catalogue afresh.
+bool DoomVR_AddBuildBase(const std::string& label, const std::vector<std::string>& tags, const std::string& args)
+{
+	std::string id = "base-";
+	bool dash = false;
+	for (char c : label)
+	{
+		c = char(tolower((unsigned char)c));
+		if (isalnum((unsigned char)c)) { if (dash && id.back() != '-') id += '-'; id += c; dash = false; }
+		else dash = true;
+	}
+	if (!Load()) return false;
+	if (Find(id) != nullptr) return true;
+	FILE* f = fopen(CataloguePath().GetChars(), "ab");
+	if (f == nullptr) return false;
+	std::string has;
+	for (auto& t : tags) has += (has.empty() ? "" : " ") + t;
+	fprintf(f, "base\t%s\t%s\t%s\t-\t-\t-\t%s\r\n", id.c_str(), label.c_str(), has.empty() ? "-" : has.c_str(), args.c_str());
+	fclose(f);
+	gPieces.clear();
 	return true;
 }
 

@@ -250,6 +250,123 @@ static std::string MyWadScan(const std::string& path, std::vector<std::string>& 
 	return kind;
 }
 
+/*
+	Games the game finds itself: an original game's IWAD put in wads\ or My
+	WADs\ after Setup ran - on a headset, copied there straight from a PC,
+	where no Setup runs - gets the launcher Setup would have written for it:
+	the game, with its Modern VR style from Build Your Own Game's catalogue on
+	Setup's own rules, and a place in Build Your Own Game. Only the games Setup
+	plays from one IWAD alone. Setup run again rewrites these launchers with
+	everything it makes from the games (hands' skins, held weapons, covers).
+
+	Which game an IWAD is: the lumps UZDoom's own iwadinfo.txt names for it.
+*/
+struct FoundGame { const char* name; const char* group; const char* tags; };
+
+static const FoundGame* IwadGame(const std::string& path)
+{
+	FILE* f = fopen(path.c_str(), "rb");
+	if (f == nullptr) return nullptr;
+	char head[4] = {};
+	const bool iwad = fread(head, 1, 4, f) == 4 && memcmp(head, "IWAD", 4) == 0;
+	fclose(f);
+	if (!iwad) return nullptr;
+	auto res = FResourceFile::OpenResourceFile(path.c_str(), true);
+	if (res == nullptr) return nullptr;
+	std::vector<std::string> lumps;
+	for (uint32_t i = 0; i < res->EntryCountU(); ++i)
+	{
+		const char* n = res->getName(i);
+		if (n == nullptr || strchr(n, '/') != nullptr) continue;
+		std::string u = n;
+		const size_t dot = u.find('.');
+		if (dot != std::string::npos) u.resize(dot);
+		for (auto& c : u) c = char(toupper((unsigned char)c));
+		lumps.push_back(u);
+	}
+	delete res;
+	auto in = [&lumps](std::initializer_list<const char*> names) {
+		for (const char* n : names) if (std::find(lumps.begin(), lumps.end(), n) == lumps.end()) return false;
+		return true;
+	};
+	// A game in Doom's own format: Doom 64's remaster (DOOM64.WAD) is an IWAD
+	// with MAP01 too, but its maps are packed whole and it has no PNAMES.
+	if (!in({ "PNAMES", "LINEDEFS" })) return nullptr;
+	static const FoundGame kDoom = { "Doom", "Doom", "doom doom1" }, kDoom2 = { "Doom II", "Doom II", "doom doom2" },
+		kTnt = { "Final Doom - TNT", "Final Doom", "doom finaldoom" }, kPlutonia = { "Final Doom - Plutonia", "Final Doom", "doom finaldoom" },
+		kHeretic = { "Heretic", "Heretic", "heretic" }, kHexen = { "Hexen", "Hexen", "hexen" },
+		kStrife = { "Strife", "Strife", "" }, kSve = { "Strife - Veteran Edition", "Strife", "" };
+	// The free games are Setup's own (it fetches them), and the shareware and
+	// add-on IWADs are not games of their own here.
+	for (const char* free : { "FREEDOOM", "FREEDM", "HACX-R", "HACX-E", "BLASPHEM", "CYCLA1", "SQU-IWAD", "SQU-SWE1" })
+		if (in({ free })) return nullptr;
+	if (in({ "MAP35", "I_RELB", "FXAA_F" })) return &kSve;
+	if (in({ "MAP01", "MAP33", "ENDSTRF" })) return &kStrife;
+	if (in({ "TITLE", "MAP01", "MAP40", "WINNOWR" })) return &kHexen;
+	if (in({ "E1M1", "E2M1", "TITLE", "MUS_E1M1" })) return &kHeretic;
+	if (in({ "MAP01", "REDTNT2" })) return &kTnt;
+	if (in({ "MAP01", "CAMO1" })) return &kPlutonia;
+	if (in({ "MAP01" }) && !in({ "TITLE" })) return &kDoom2;
+	if (in({ "E1M1", "E2M1", "E3M1" }) && !in({ "TITLE" })) return &kDoom;
+	return nullptr;
+}
+
+static void AddFoundGames()
+{
+	struct Where { FString dir; const char* ref; bool deep; };
+	const Where where[] = { { progdir + "wads/", "wads", false }, { MyWadsDir(), "My WADs", true } };
+	std::vector<std::string> done;
+	for (auto& w : where)
+	{
+		std::vector<FileSys::FileListEntry> found;
+		if (!FileSys::ScanDirectory(found, w.dir.GetChars(), "*", !w.deep)) continue;
+		std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return stricmp(a.FilePathRel.c_str(), b.FilePathRel.c_str()) < 0; });
+		for (auto& f : found)
+		{
+			if (f.isDirectory) continue;
+			const size_t dot = f.FileName.find_last_of('.');
+			if (dot == std::string::npos || stricmp(f.FileName.c_str() + dot, ".wad") != 0) continue;
+			const FoundGame* g = IwadGame(f.FilePath);
+			if (g == nullptr || LauncherExists(g->name)) continue;
+			if (std::find(done.begin(), done.end(), g->name) != done.end()) continue;
+			done.push_back(g->name);
+			std::string rel = f.FilePathRel;
+			for (auto& c : rel) if (c == '/') c = '\\';
+			const std::string file = std::string("%~dp0..\\") + w.ref + "\\" + rel;
+			std::vector<std::string> tags;
+			for (const char* t = g->tags; *t; )
+			{
+				const char* e = strchr(t, ' ');
+				if (e == nullptr) e = t + strlen(t);
+				if (e > t) tags.emplace_back(t, e);
+				t = *e ? e + 1 : e;
+			}
+			std::string launch = "-iwad \"" + file + "\"";
+			const std::string own = launch;
+			const auto modern = DoomVR_ModernForTags(tags);
+			for (auto& m : modern) launch += " -modern \"" + m + "\"";
+			// Setup's LauncherText, word for word but the line saying who wrote it.
+			FString bat;
+			bat.Format("@echo off\r\n"
+			           "rem DoomVR - %s. Written by Doom VR, which found %s\\%s; SETUP.bat run again rewrites this.\r\n"
+			           "rem DoomVR-group: %s\r\n"
+			           "pushd \"%%~dp0..\"\r\n"
+			           "if exist \"log-doomvr.txt\" move /y \"log-doomvr.txt\" \"log-doomvr.prev.txt\" >nul\r\n"
+			           "if exist \"log-doomvr-shutdown.txt\" move /y \"log-doomvr-shutdown.txt\" \"log-doomvr-shutdown.prev.txt\" >nul\r\n"
+			           ".\\uzdoom.exe %s -config \"%%~dp0..\\doomvr.ini\" +vid_preferbackend 0 +vid_fullscreen 1 +vr_mode 20 +vr_current_game \"%s\" +logfile doomvr -file %%*\r\n",
+			           g->name, w.ref, rel.c_str(), g->group, launch.c_str(), g->name);
+			const FString path = LaunchersDir() + g->name + ".bat";
+			FILE* o = fopen(path.GetChars(), "wb");
+			const bool wrote = o != nullptr && fwrite(bat.GetChars(), 1, bat.Len(), o) == bat.Len();
+			if (o != nullptr) fclose(o);
+			if (!wrote) { Printf("DoomVR: found %s (%s\\%s) but could not write its launcher\n", g->name, w.ref, rel.c_str()); continue; }
+			const bool base = strcmp(g->group, "Strife") != 0 && DoomVR_AddBuildBase(g->name, tags, own);
+			Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: found %s in %s\\%s - wrote its launcher (%u Modern add-ons)%s\n",
+			       g->name, w.ref, rel.c_str(), unsigned(modern.size()), base ? ", and it is in Build Your Own Game" : "");
+		}
+	}
+}
+
 std::vector<DoomVRMyWad> DoomVR_MyWads()
 {
 	std::vector<DoomVRMyWad> out;
@@ -302,7 +419,17 @@ std::vector<DoomVRMyWad> DoomVR_MyWads()
 			MyWadScan(m, extra);
 			for (auto& t : extra) if (std::find(w.tags.begin(), w.tags.end(), t) == w.tags.end()) w.tags.push_back(t);
 		}
-		if (kind == "iwad") { Printf("DoomVR: My WADs: %s is a game's IWAD, not a WAD to add - left out\n", f.FilePathRel.c_str()); continue; }
+		if (kind == "iwad")
+		{
+			// Said once a run: this list is read several times while the menus are built.
+			static std::vector<std::string> said;
+			if (std::find(said.begin(), said.end(), f.FilePathRel) == said.end())
+			{
+				said.push_back(f.FilePathRel);
+				Printf("DoomVR: My WADs: %s is a game's IWAD, not a WAD to add - an original game gets its own row instead\n", f.FilePathRel.c_str());
+			}
+			continue;
+		}
 		w.maps = !kind.empty();
 		w.kind = kind == "doom1" ? "doom1" : "doom2";
 		// Its folder, when that is a launcher's name.
@@ -577,6 +704,7 @@ void DoomVR_BuildSwitchGameMenu()
 	AddToMainMenu("MainMenuTextOnly", "DoomVRMultiplayer", "Multiplayer", 'm');
 	DoomVR_BuildMultiplayerMenus();
 	DoomVR_BuildModKeysMenu();
+	AddFoundGames();	// before Build Your Own Game reads the catalogue, and before the list
 	DoomVR_BuildBuildMenu();
 
 	DMenuDescriptor** menu = MenuDescriptors.CheckKey("DoomVRSwitchGame");
@@ -635,7 +763,10 @@ void DoomVR_BuildSwitchGameMenu()
 			      "under My WADs, and in Build Your Own Game.\r\n\r\n"
 			      "Doom VR plays a WAD with E1M1-style maps on Doom, and anything else on Doom II.\r\n"
 			      "For another game, put the file in a folder named after that game in the picker,\r\n"
-			      "for example \"My WADs\\Heretic\" or \"My WADs\\Final Doom - Plutonia\".\r\n", f);
+			      "for example \"My WADs\\Heretic\" or \"My WADs\\Final Doom - Plutonia\".\r\n\r\n"
+			      "Your own copies of the original games (DOOM.WAD, DOOM2.WAD, TNT.WAD, PLUTONIA.WAD,\r\n"
+			      "HERETIC.WAD, HEXEN.WAD, STRIFE1.WAD) can go here or in the wads folder: each one\r\n"
+			      "becomes its own game in the picker.\r\n", f);
 			fclose(f);
 		}
 	}

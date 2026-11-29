@@ -33,3 +33,10 @@ std::vector<DoomVRMyWad> DoomVR_MyWads();
 // What a row loads, in order. An archive with the mod one folder down is
 // unpacked first, the first time it is played.
 std::vector<std::string> DoomVR_MyWadFiles(const DoomVRMyWad& w);
+
+// doomvr_build.cpp, for a launcher the game writes itself (an original game's
+// IWAD found after Setup ran): the Modern VR style for a game that brings
+// these tags, from Build Your Own Game's catalogue on Setup's ModernFor rules
+// (files in load order), and that game as a base to build on.
+std::vector<std::string> DoomVR_ModernForTags(const std::vector<std::string>& tags);
+bool DoomVR_AddBuildBase(const std::string& label, const std::vector<std::string>& tags, const std::string& args);

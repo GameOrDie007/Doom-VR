@@ -300,6 +300,8 @@ struct Session::Impl {
     std::string runtimeName;
     uint64_t runtimeVersion = 0;
     bool flipEyes = false;      // the eye copy turns the picture over (Config::flipEyes)
+    bool finishEyes = false;    // wait for the frame's drawing before the last eye is handed over (Zink)
+    int eyesEnded = 0;          // EndEye calls since xrBeginFrame
     std::string failure;
 
     float debugYaw = 0.0f;

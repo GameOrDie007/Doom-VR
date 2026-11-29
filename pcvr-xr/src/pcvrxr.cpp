@@ -807,6 +807,14 @@ bool Session::BringUp(const Config& cfg) {
 
     // The graphics functions, and the context behind them, are needed only
     // from here. Connect() deliberately asks for neither.
+    {
+        const char* renderer = (const char*)glGetString(GL_RENDERER);
+        m->finishEyes = renderer != nullptr && strstr(renderer, "zink") != nullptr;
+        if (const char* env = getenv("PCVRXR_FINISH_EYES")) m->finishEyes = env[0] == '1';
+        m->Log("pcvr-xr: GL_RENDERER %s - %s", renderer ? renderer : "(none)",
+               m->finishEyes ? "each frame's drawing is waited for before the last eye goes (glFinish)"
+                             : "eyes handed over after a flush");
+    }
     if (!LoadGL(m->gl)) {
         m->failure = "this OpenGL context has no framebuffer objects";
         m->Log("pcvr-xr: %s", m->failure.c_str());
@@ -1056,6 +1064,7 @@ bool Session::BeginFrame() {
     XrFrameBeginInfo bi{ XR_TYPE_FRAME_BEGIN_INFO };
     if (!m->Check(xrBeginFrame(m->session, &bi), "xrBeginFrame")) return false;
     m->frameBegun = true;   // from here EndFrame MUST be reached
+    m->eyesEnded = 0;
     m->shouldRender = m->frameState.shouldRender == XR_TRUE;
     if (!m->shouldRender) return false;
 
@@ -1289,6 +1298,21 @@ void Session::EndEye(int eye) {
     // submitted, and the compositor shows that eye a frame late: one eye
     // steady, the other lagging and jumping. A flush is nearly free.
     glFlush();
+
+    /*
+        The flush is not enough on Zink. It hands the work to Vulkan, but the
+        compositor is told nothing it can wait on: the swapchain image is
+        shared, not fenced, so it reads the last eye while the GPU is still
+        drawing it, or shows what that image held a few frames ago. The first
+        eye has the second eye's drawing time to finish; the second has none,
+        and steady at one moment, wrong at the next, it jumps when the head
+        moves - like AFR (players on the Steam Frame, 9 and 27 Nov 2026; still
+        there with the flush). A lighter game sometimes wins the race, so it
+        comes and goes. Waiting for the GPU once a frame, before the LAST eye
+        is handed over, covers both eyes (GL runs in order). Only on Zink, where
+        nothing else waits; PCVRXR_FINISH_EYES=0/1 overrides.
+    */
+    if (m->finishEyes && ++m->eyesEnded >= 2) glFinish();
 
     XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
     xrReleaseSwapchainImage(e.swapchain, &ri);
