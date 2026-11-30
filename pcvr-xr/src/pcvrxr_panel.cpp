@@ -134,9 +134,12 @@ void Session::PlacePanelInFrontOfHead(float distance) {
 }
 
 void Session::SuppressWorld() { m->suppressWorld = true; }
+void Session::HidePanelThisFrame() { m->panelHidden = true; }
+int Session::PanelImageCount() const { return (int)m->panelImages.size(); }
 
 void Session::BeginPanel() {
     if (!m->frameBegun || !m->shouldRender || !m->panelReady || m->IsD3D()) return;
+    if (m->panelReleasePending) m->ReleaseHeld();
 
     XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
     if (!m->Check(xrAcquireSwapchainImage(m->panelSwapchain, &ai, &m->panelIndex),
@@ -165,11 +168,18 @@ void Session::EndPanel() {
     // released the image belongs to the runtime.
     if (m->dumpRequested) m->DumpPanel();
 
-    // Flushed before the hand-over, as the eyes are (EndEye).
+    // Flushed before the hand-over, on Android too (30 Nov 2026): nearly free,
+    // and on the Steam Frame an unflushed panel showed an old picture when
+    // the HUD moved. The eyes are not flushed there (EndEye).
     glFlush();
 
-    XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-    xrReleaseSwapchainImage(m->panelSwapchain, &ri);
+    // Zink: held to the frame's end with the eyes, as they are (EndEye).
+    if (m->finishEyes) {
+        m->panelReleasePending = true;
+    } else {
+        XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+        xrReleaseSwapchainImage(m->panelSwapchain, &ri);
+    }
     m->panelDrawn = true;
 }
 

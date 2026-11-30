@@ -26,7 +26,7 @@ varying vec4 vColor;
 attribute vec4 aVertex2;
 attribute vec4 aNormal;
 attribute vec4 aNormal2;
-#if __VERSION__ >= 300
+#if __VERSION__ >= 300 && !defined(DOOMVR_MULTIVIEW)
 attribute vec4 aBoneWeight;
 attribute uvec4 aBoneSelector;
 #endif
@@ -152,7 +152,13 @@ void main()
 	ClipDistanceA = vec4(ClipDistance0, ClipDistance1, ClipDistance2, ClipDistance3);
 	ClipDistanceB = vec4(ClipDistance4, 0.0, 0.0, 0.0);
 
+#ifdef DOOMVR_MULTIVIEW
+	// DoomVR: both eyes in one pass - placed for the eye this view is
+	// (uEyeClip, each eye's matrix from the renderer).
+	gl_Position = uEyeClip[gl_ViewID_OVR] * eyeCoordPos;
+#else
 	gl_Position = ProjectionMatrix * eyeCoordPos;
+#endif
 }
 
 #if !defined(SIMPLE)
@@ -169,7 +175,7 @@ vec3 GetAttrNormal()
 	#endif
 }
 
-#if __VERSION__ >= 300
+#if __VERSION__ >= 300 && !defined(DOOMVR_MULTIVIEW)
 
 void AddWeightedBone(uint boneIndex, float weight, inout vec4 position, inout vec3 normal)
 {

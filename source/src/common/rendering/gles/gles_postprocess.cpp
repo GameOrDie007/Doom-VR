@@ -130,6 +130,8 @@ static void DoomVR_DrawLobbyStars(int eye, int w, int h)
 void FGLRenderer::PresentHeadsetEye(int eye)
 {
 	if (!DoomVR_ShouldRender()) return;
+	// Both eyes drawn in one pass: this eye's layer into the scene buffer first.
+	if (mBuffers->MultiviewDrawn()) mBuffers->CopyMultiviewEye(eye);
 	int w, h;
 	DoomVR_EyeSize(w, h);
 	IntRect eyeBox;
@@ -162,8 +164,10 @@ void FGLRenderer::Flush()
 		// flat panel, drawn once and flat, not into each eye.
 		// The co-op lobby has no level, so no first eye went at NextEye: both
 		// go here, with its starfield.
-		if (DoomVR_NetLobbyUp()) PresentHeadsetEye(0);
+		// Both eyes drawn in one pass: both go here, one after the other.
+		if (DoomVR_NetLobbyUp() || mBuffers->MultiviewDrawn()) PresentHeadsetEye(0);
 		PresentHeadsetEye(1);
+		mBuffers->EndMultiviewFrame();
 		int panelW, panelH;
 		if (DoomVR_PhotoMode() || DoomVR_GameManualShowing())
 		{

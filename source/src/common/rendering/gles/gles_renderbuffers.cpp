@@ -34,6 +34,17 @@
 
 EXTERN_CVAR(Int, gl_debug_level)
 
+bool DoomVR_OnePass();	// doomvr_headset.cpp
+#ifdef __ANDROID__
+bool DoomVR_MvEnsure(int w, int h);	// gles_multiview_android.cpp
+void DoomVR_MvBind();
+void DoomVR_MvCopyLayer(int eye, unsigned dstFbo);
+#else
+static bool DoomVR_MvEnsure(int, int) { return false; }
+static void DoomVR_MvBind() {}
+static void DoomVR_MvCopyLayer(int, unsigned) {}
+#endif
+
 namespace OpenGLESRenderer
 {
 
@@ -379,7 +390,24 @@ namespace OpenGLESRenderer
 
 	void FGLRenderBuffers::BindSceneFB(bool sceneData)
 	{
+		// DoomVR: both eyes in one pass, into the two-layer target.
+		if (DoomVR_OnePass() && DoomVR_MvEnsure(mWidth, mHeight))
+		{
+			DoomVR_MvBind();
+			MultiviewTarget = true;
+			mMultiviewDrawn = true;
+			return;
+		}
+		MultiviewTarget = false;
 		glBindFramebuffer(GL_FRAMEBUFFER, mSceneFB.handle);
+	}
+
+	bool FGLRenderBuffers::MultiviewTarget = false;
+
+	void FGLRenderBuffers::CopyMultiviewEye(int eye)
+	{
+		MultiviewTarget = false;
+		DoomVR_MvCopyLayer(eye, mSceneFB.handle);
 	}
 
 	//==========================================================================
@@ -402,6 +430,9 @@ namespace OpenGLESRenderer
 	void FGLRenderBuffers::BindCurrentFB()
 	{
 #ifndef NO_RENDER_BUFFER
+		// DoomVR: the end of the scene (weapon sprites, the screen blend)
+		// goes on into the two-layer target when the scene is there.
+		if (MultiviewTarget) { DoomVR_MvBind(); return; }
 		mSceneFB.Bind();
 #endif
 	}

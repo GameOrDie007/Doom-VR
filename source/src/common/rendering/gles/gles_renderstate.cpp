@@ -96,6 +96,7 @@ bool FGLRenderState::ApplyShader()
 	int totalLights = 0;
 
 	flavour.hasSpotLight = false;
+	flavour.multiview = FGLRenderBuffers::MultiviewTarget;	// DoomVR: both eyes in one pass
 
 	if (mLightIndex >= 0)
 	{
@@ -205,6 +206,30 @@ bool FGLRenderState::ApplyShader()
 		activeShader = GLRenderer->mShaderManager->Get(mTextureEnabled ? mEffectState : SHADER_NoTexture, mAlphaThreshold >= 0.f, mPassType);
 
 		activeShader->Bind(flavour);
+	}
+
+	// DoomVR: both eyes in one pass - each eye's clip matrix. The pair the
+	// viewpoint set, while its projection is still the one the pair was made
+	// for; otherwise (a 2D overlay in the scene) the projection for both.
+	if (mHwUniforms && activeShader->cur->eyeclip_index >= 0)
+	{
+		float m[32];
+		const size_t matBytes = 16 * sizeof(float);
+		if (mHwUniforms->mStereo && memcmp(mHwUniforms->mStereoRef.get(), mHwUniforms->mProjectionMatrix.get(), matBytes) == 0)
+		{
+			memcpy(m, mHwUniforms->mEyeClip[0].get(), matBytes);
+			memcpy(m + 16, mHwUniforms->mEyeClip[1].get(), matBytes);
+		}
+		else
+		{
+			memcpy(m, mHwUniforms->mProjectionMatrix.get(), matBytes);
+			memcpy(m + 16, mHwUniforms->mProjectionMatrix.get(), matBytes);
+		}
+		if (memcmp(m, activeShader->cur->eyeclip, sizeof(m)) != 0)
+		{
+			memcpy(activeShader->cur->eyeclip, m, sizeof(m));
+			glUniformMatrix4fv(activeShader->cur->eyeclip_index, 2, GL_FALSE, m);
+		}
 	}
 
 

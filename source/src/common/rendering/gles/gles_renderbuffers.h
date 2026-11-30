@@ -126,6 +126,15 @@ public:
 
 	void BindDitherTexture(int texunit);
 
+	// DoomVR: both eyes in one pass. BindSceneFB binds the two-layer target
+	// when the frame is drawn that way; MultiviewDrawn says the scene went
+	// there this frame, and CopyMultiviewEye puts one eye's layer into the
+	// scene buffer the present step reads.
+	bool MultiviewDrawn() const { return mMultiviewDrawn; }
+	void CopyMultiviewEye(int eye);
+	void EndMultiviewFrame() { mMultiviewDrawn = false; MultiviewTarget = false; }
+	static bool MultiviewTarget;	// the two-layer target is bound: shaders take their two-view form
+
 	int GetWidth() const { return mWidth; }
 	int GetHeight() const { return mHeight; }
 
@@ -162,6 +171,7 @@ private:
 	PPGLRenderBuffer mSceneStencilBuf; // This is only use when combined depth-stencil is not avaliable
 	PPGLFrameBuffer mSceneFB;
 	bool mSceneUsesTextures = false;
+	bool mMultiviewDrawn = false;
 
 	PPGLTexture mDitherTexture;
 

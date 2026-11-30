@@ -1454,6 +1454,8 @@ if( ANDROID )
 	target_link_libraries( zdoom log android )
 	# The GPU frame timer for the headset's performance line (OpenGL ES 3 straight from the system).
 	target_sources( zdoom PRIVATE common/rendering/gles/gles_gputimer_android.cpp )
+	# Both eyes in one pass on a standalone headset (GL_OVR_multiview2).
+	target_sources( zdoom PRIVATE common/rendering/gles/gles_multiview_android.cpp )
 endif()
 
 if(NOT MINGW AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")

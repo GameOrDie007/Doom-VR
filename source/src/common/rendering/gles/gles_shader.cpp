@@ -33,6 +33,7 @@
 
 #include "matrix.h"
 #include "gles_renderer.h"
+#include "doomvr_headset.h"
 #include <map>
 #include <memory>
 
@@ -391,11 +392,27 @@ bool FShader::Load(const char * name, const char * vert_prog_lump_, const char *
 
 	unsigned int lightbuffersize = screen->mLights->GetBlockSize();
 
-	vp_comb.Format("#version %s\n\n#define NO_CLIPDISTANCE_SUPPORT\n", gles.shaderVersionString);
+	/*
+		DoomVR: the two-view form, for drawing both eyes in one pass
+		(GL_OVR_multiview2). That extension is for OpenGL ES 3 shaders, and
+		these are written for OpenGL ES 2's: the words that changed between the
+		two are swapped below, and each vertex is placed for its eye through
+		uEyeClip (main.vp).
+	*/
+	const bool multiview = strstr(defines, "#define DOOMVR_MULTIVIEW") != nullptr;
+	if (multiview)
+		vp_comb = "#version 300 es\n#extension GL_OVR_multiview2 : require\n\n#define NO_CLIPDISTANCE_SUPPORT\n";
+	else
+		vp_comb.Format("#version %s\n\n#define NO_CLIPDISTANCE_SUPPORT\n", gles.shaderVersionString);
 
-	FString fp_comb = vp_comb;
+	FString fp_comb = multiview ? FString("#version 300 es\n\n#define NO_CLIPDISTANCE_SUPPORT\n") : vp_comb;
 	vp_comb << defines << i_data.GetChars();
 	fp_comb << "$placeholder$\n" << defines << i_data.GetChars();
+	if (multiview)
+	{
+		vp_comb << "\nlayout(num_views = 2) in;\nuniform mat4 uEyeClip[2];\n";
+		fp_comb << "\nout vec4 doomvrFragColor;\n";
+	}
 
 	vp_comb << "#line 1\n";
 	fp_comb << "#line 1\n";
@@ -486,6 +503,16 @@ bool FShader::Load(const char * name, const char * vert_prog_lump_, const char *
 		vp_comb.Substitute("gl_ClipDistance", "//");
 	}
 
+	if (multiview)
+	{
+		vp_comb.Substitute("attribute ", "in ");
+		vp_comb.Substitute("varying ", "out ");
+		vp_comb.Substitute("texture2D(", "texture(");
+		fp_comb.Substitute("varying ", "in ");
+		fp_comb.Substitute("texture2D(", "texture(");
+		fp_comb.Substitute("gl_FragColor", "doomvrFragColor");
+	}
+
 	shaderData->hShader = glCreateProgram();
 
 	uint32_t binaryFormat = 0;
@@ -550,6 +577,17 @@ bool FShader::Load(const char * name, const char * vert_prog_lump_, const char *
 
 		if (!linked)
 		{
+			// DoomVR: a two-view form that will not build is not fatal - the
+			// caller goes back to drawing each eye on its own.
+			if (multiview)
+			{
+				Printf("DoomVR: shader '%s' in its two-view form did not build - each eye drawn on its own:\n%s\n", name, error.GetChars());
+				glDeleteProgram(shaderData->hShader);
+				glDeleteShader(shaderData->hVertProg);
+				glDeleteShader(shaderData->hFragProg);
+				delete shaderData;
+				return false;
+			}
 			// only print message if there's an error.
 			I_Error("Init Shader '%s':\n%s\n", name, error.GetChars());
 		}
@@ -617,6 +655,7 @@ bool FShader::Load(const char * name, const char * vert_prog_lump_, const char *
 	shaderData->modelmatrix_index = glGetUniformLocation(shaderData->hShader, "ModelMatrix");
 	shaderData->texturematrix_index = glGetUniformLocation(shaderData->hShader, "TextureMatrix");
 	shaderData->normalmodelmatrix_index = glGetUniformLocation(shaderData->hShader, "NormalModelMatrix");
+	shaderData->eyeclip_index = multiview ? glGetUniformLocation(shaderData->hShader, "uEyeClip") : -1;
 
 
 	glUseProgram(shaderData->hShader);
@@ -710,10 +749,18 @@ bool FShader::Bind(ShaderFlavourData& flavour)
 
 		variantConfig.AppendFormat("#define DEF_HAS_SPOTLIGHT %d\n", flavour.hasSpotLight);
 		variantConfig.AppendFormat("#define DEF_PALETTE_INTERPOLATE %d\n", flavour.paletteInterpolate);
+		if (flavour.multiview) variantConfig += "#define DOOMVR_MULTIVIEW 1\n";
 
 		//Printf("Shader: %s, %08x %s", mFragProg2.GetChars(), tag, variantConfig.GetChars());
 
-		Load(mName.GetChars(), mVertProg.GetChars(), mFragProg.GetChars(), mFragProg2.GetChars(), mLightProg.GetChars(), (mDefinesBase + variantConfig).GetChars());
+		if (!Load(mName.GetChars(), mVertProg.GetChars(), mFragProg.GetChars(), mFragProg2.GetChars(), mLightProg.GetChars(), (mDefinesBase + variantConfig).GetChars()))
+		{
+			// DoomVR: only the two-view form fails softly. One-pass drawing
+			// stops from the next frame; this draw takes the plain form.
+			DoomVR_SetMultiviewSupported(false);
+			flavour.multiview = false;
+			return Bind(flavour);
+		}
 		variants.insert(std::make_pair(tag, cur));
 	}
 	else

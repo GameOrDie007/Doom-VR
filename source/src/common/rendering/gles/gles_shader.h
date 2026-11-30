@@ -273,6 +273,8 @@ public:
 
 	bool hasSpotLight;
 	bool paletteInterpolate;
+
+	bool multiview;	// DoomVR: drawn into the two-layer target, both eyes in one pass
 };
 
 class FShader
@@ -359,6 +361,8 @@ public: class ShaderVariantData
 		int modelmatrix_index = 0;
 		int normalmodelmatrix_index = 0;
 		int texturematrix_index = 0;
+		int eyeclip_index = -1;		// DoomVR: uEyeClip[2], the two-view form only
+		float eyeclip[32] = {};		// what it holds now
 
 		int currentglowstate = 0;
 		int currentgradientstate = 0;
@@ -422,6 +426,7 @@ public:
 #endif
 		tag |= (flavour.hasSpotLight & 1) << 23;
 		tag |= (flavour.paletteInterpolate & 1) << 24;
+		tag |= (flavour.multiview & 1) << 25;
 
 		return tag;
 	}

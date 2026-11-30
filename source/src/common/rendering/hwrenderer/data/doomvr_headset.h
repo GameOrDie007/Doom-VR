@@ -297,6 +297,18 @@ extern DoomVRModKeys DoomVR_DIKeys;
 
 // Which eye the render loop is drawing, for the weapon's matrix.
 void DoomVR_SetDrawingEye(int eye);
+int DoomVR_DrawingEye();
+
+// Both eyes in one pass (GL_OVR_multiview2). The renderer says whether its GL
+// can; MultiviewFrame says whether this frame is drawn that way. Eye 2 is then
+// the middle eye the pass is drawn from (DoomVR_GetEyeView, DoomVR_EyeProjection
+// and the hand and weapon placements all take it).
+void DoomVR_SetMultiviewSupported(bool on);
+bool DoomVR_MultiviewFrame();
+// Set by the render loop round a one-pass scene: the scene buffer binds the
+// two-layer target, and the end of the scene draws a pair for each eye.
+void DoomVR_SetOnePass(bool on);
+bool DoomVR_OnePass();
 
 // The matrix the weapon sprites are drawn through, instead of UZDoom's flat
 // HUD projection: from the sprite's screen pixels to this eye's clip space,

@@ -149,8 +149,20 @@ sector_t* RenderViewpoint(FRenderViewpoint& mainvp, AActor* camera, IntRect* bou
 		if (vr_debug_dottrack && show)
 			Printf(PRINT_NONOTIFY, "DOTAT %.1f %.1f %.1f\n", dot.X, dot.Y, dot.Z);
 	}
+	/*
+		DoomVR: both eyes in one pass (GL_OVR_multiview2), where the GL has
+		it. The level is walked, sorted and drawn ONCE, from a middle eye half
+		way between the two, into a two-layer picture; the shader moves each
+		vertex on to each real eye (HWViewpointUniforms::mEyeClip). On a
+		standalone headset the processor, not the graphics chip, is what
+		misses frames (Steam Frame, 30 Nov 2026: 1 frame in 4 late, 26%
+		reprojected), and drawing every eye on its own did all its work twice.
+	*/
+	const bool vrOnePass = eyeCount == 2 && vrmode->mEyes[0].mHeadsetEye && DoomVR_MultiviewFrame();
+	const int passes = vrOnePass ? 1 : eyeCount;
+	DoomVR_SetOnePass(vrOnePass);
 	screen->FirstEye();
-	for (int eye_ix = 0; eye_ix < eyeCount; ++eye_ix)
+	for (int eye_ix = 0; eye_ix < passes; ++eye_ix)
 	{
 		const auto& eye = vrmode->mEyes[eye_ix];
 		screen->SetViewportRects(bounds);
@@ -165,46 +177,75 @@ sector_t* RenderViewpoint(FRenderViewpoint& mainvp, AActor* camera, IntRect* bou
 
 		auto di = HWDrawInfo::StartDrawInfo(mainvp.ViewLevel, nullptr, mainvp, nullptr);
 		auto& vp = di->Viewpoint;
+		VSMatrix vrEyeView[2];
 
 		if (eye.mHeadsetEye)
 		{
-			DoomVR_SetDrawingEye(eye.mHeadsetEye - 1);
+			const int headsetEye = vrOnePass ? 2 : eye.mHeadsetEye - 1;
+			DoomVR_SetDrawingEye(headsetEye);
 
 			// DoomVR: this eye looks where the head looks, from where the eye
 			// is. Only this eye's copy of the viewpoint changes; the player's
 			// own angles still drive aim and movement.
-			const DoomVR_EyeView ev = DoomVR_GetEyeView(eye.mHeadsetEye - 1, vp.Angles.Yaw.Degrees(), vp.TicFrac);
-			vp.Angles.Yaw += DAngle::fromDeg(ev.yaw);
-			vp.Angles.Roll = DAngle::fromDeg(ev.roll);
-			vp.HWAngles.Roll = FAngle::fromDeg((float)ev.roll);
+			auto applyEye = [&](FRenderViewpoint& v, int e)
+			{
+				const DoomVR_EyeView ev = DoomVR_GetEyeView(e, v.Angles.Yaw.Degrees(), v.TicFrac);
+				v.Angles.Yaw += DAngle::fromDeg(ev.yaw);
+				v.Angles.Roll = DAngle::fromDeg(ev.roll);
+				v.HWAngles.Roll = FAngle::fromDeg((float)ev.roll);
 
-			// The head's pitch is a real rotation of the eye and goes to the
-			// view matrix as it is. The playsim angle is the one whose
-			// pixel-stretched equivalent that is - R_SetupFrame's correction
-			// run backwards - because culling and sprites work from it.
-			vp.HWAngles.Pitch = FAngle::fromDeg((float)ev.pitch);
-			const double stretch = vp.ViewLevel->info->pixelstretch;
-			vp.Angles.Pitch = DAngle::fromRad(atan(tan(ev.pitch * (M_PI / 180.0)) / stretch));
+				// The head's pitch is a real rotation of the eye and goes to the
+				// view matrix as it is. The playsim angle is the one whose
+				// pixel-stretched equivalent that is - R_SetupFrame's correction
+				// run backwards - because culling and sprites work from it.
+				v.HWAngles.Pitch = FAngle::fromDeg((float)ev.pitch);
+				const double stretch = v.ViewLevel->info->pixelstretch;
+				v.Angles.Pitch = DAngle::fromRad(atan(tan(ev.pitch * (M_PI / 180.0)) / stretch));
 
-			vp.Pos += DVector3(ev.dx, ev.dy, ev.dz);
+				v.Pos += DVector3(ev.dx, ev.dy, ev.dz);
+			};
 
 			// DoomVR: the wall fade. From the body's eye point to this eye: a
 			// wall, floor or ceiling in between means the head is in it or
 			// past it, and the eye fades to black over the next 6 units
 			// (15 cm) rather than showing the map from inside.
-			float fade = 0;
-			if (DoomVR_WallFadeEnabled() && mainvp.sector != nullptr)
+			auto wallFade = [&](const DVector3& at) -> float
 			{
+				if (!DoomVR_WallFadeEnabled() || mainvp.sector == nullptr) return 0;
 				const DVector3 from = mainvp.Pos;
-				const DVector3 d = vp.Pos - from;
+				const DVector3 d = at - from;
 				const double dist = d.Length();
 				if (dist > 0.5)
 				{
 					FTraceResults tr;
 					if (Trace(from, mainvp.sector, d / dist, dist, ActorFlags::FromInt(0), 0, nullptr, tr) &&
 					    (tr.HitType == TRACE_HitWall || tr.HitType == TRACE_HitFloor || tr.HitType == TRACE_HitCeiling))
-						fade = float((dist - tr.Distance + 1.0) / 6.0);
+						return float((dist - tr.Distance + 1.0) / 6.0);
 				}
+				return 0;
+			};
+
+			float fade = 0;
+			if (vrOnePass)
+			{
+				// Each real eye's own view matrix, as SetupView would make it,
+				// for the shader's move from the middle eye; the fade is the
+				// deeper eye's, over both.
+				for (int e = 0; e < 2; ++e)
+				{
+					FRenderViewpoint eyeVp = vp;
+					applyEye(eyeVp, e);
+					eyeVp.SetViewAngle(r_viewwindow);
+					di->SetViewMatrix(eyeVp.HWAngles, eyeVp.Pos.X, eyeVp.Pos.Y, eyeVp.Pos.Z, false, false);
+					vrEyeView[e] = di->VPUniforms.mViewMatrix;
+					fade = std::max(fade, wallFade(eyeVp.Pos));
+				}
+				applyEye(vp, 2);
+			}
+			else
+			{
+				applyEye(vp, headsetEye);
+				fade = wallFade(vp.Pos);
 			}
 			DoomVR_SetEyeFade(fade);
 		}
@@ -229,6 +270,30 @@ sector_t* RenderViewpoint(FRenderViewpoint& mainvp, AActor* camera, IntRect* bou
 
 		// Stereo mode specific viewpoint adjustment
 		vp.Pos += eye.GetViewShift(vp.HWAngles.Yaw.Degrees());
+
+		// DoomVR, one pass: each eye's clip matrix from the middle eye's view
+		// space - its own projection after its own place and turn relative to
+		// the middle eye (a rigid move, so it holds through portals and
+		// mirrors, whose views are the middle eye's moved).
+		if (vrOnePass)
+		{
+			FRenderViewpoint cv = vp;
+			cv.SetViewAngle(r_viewwindow);
+			di->SetViewMatrix(cv.HWAngles, cv.Pos.X, cv.Pos.Y, cv.Pos.Z, false, false);
+			VSMatrix middleInverse;
+			di->VPUniforms.mViewMatrix.inverseMatrix(middleInverse);
+			VSMatrix clip[2];
+			for (int e = 0; e < 2; ++e)
+			{
+				float pm[16];
+				DoomVR_EyeProjection(e, screen->GetZNear(), screen->GetZFar(), pm);
+				clip[e].loadMatrix(pm);
+				VSMatrix fromMiddle = vrEyeView[e];
+				fromMiddle.multMatrix(middleInverse);
+				clip[e].multMatrix(fromMiddle);
+			}
+			di->VPUniforms.SetStereo(clip[0], clip[1]);
+		}
 		di->SetupView(RenderState, vp.Pos.X, vp.Pos.Y, vp.Pos.Z, false, false);
 
 		di->ProcessScene(toscreen);
@@ -251,9 +316,10 @@ sector_t* RenderViewpoint(FRenderViewpoint& mainvp, AActor* camera, IntRect* bou
 		RenderState.SetSpecialColormap(CM_DEFAULT, 1);
 
 		di->EndDrawInfo();
-		if (eyeCount - eye_ix > 1)
+		if (passes - eye_ix > 1)
 			screen->NextEye(eyeCount);
 	}
+	DoomVR_SetOnePass(false);
 
 	return mainvp.sector;
 }

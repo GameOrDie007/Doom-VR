@@ -51,6 +51,7 @@
 #ifdef __ANDROID__
 void DoomVR_GpuTimerBegin();	// gles_gputimer_android.cpp
 void DoomVR_GpuTimerEnd();
+bool DoomVR_MvSupported();	// gles_multiview_android.cpp
 #endif
 
 EXTERN_CVAR (Bool, vid_vsync)
@@ -121,6 +122,10 @@ void OpenGLFrameBuffer::InitializeState()
 	mPipelineType = 1;
 
 	InitGLES();
+#ifdef __ANDROID__
+	// DoomVR: both eyes in one pass, where this GL can (OpenGL ES 3 with GL_OVR_multiview2).
+	DoomVR_SetMultiviewSupported(gles.glesMode == GLES_MODE_GLES && DoomVR_MvSupported());
+#endif
 
 	// Move some state to the framebuffer object for easier access.
 	hwcaps = gles.flags;

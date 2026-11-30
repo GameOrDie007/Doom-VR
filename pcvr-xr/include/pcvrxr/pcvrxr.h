@@ -459,6 +459,16 @@ public:
     // shape and does not care; this says "what I drew there is not what the
     // player should see". Cleared at the start of every frame.
     void SuppressWorld();
+
+    // Do not submit the panel this frame, though it was drawn. For a frame on
+    // which the panel moves AND its picture changes: a compositor that reads
+    // the image a frame late (Zink on the Steam Frame) would show the old
+    // picture at the new place for a frame. Cleared at the start of every frame.
+    void HidePanelThisFrame();
+    // How many images the panel's swapchain cycles through (0 before it is
+    // made). A picture read before its drawing is done shows what that image
+    // held last time round: up to this many frames old.
+    int PanelImageCount() const;
     void PanelSize(int& width, int& height) const;
 
     // Where the panel hangs, in the reference space. The port decides, because

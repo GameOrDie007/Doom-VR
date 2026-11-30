@@ -161,6 +161,7 @@ void HWDrawInfo::StartScene(FRenderViewpoint &parentvp, HWViewpointUniforms *uni
 		VPUniforms.mProjectionMatrix.loadIdentity();
 		VPUniforms.mViewMatrix.loadIdentity();
 		VPUniforms.mNormalViewMatrix.loadIdentity();
+		VPUniforms.mStereo = 0;
 		ProjectionMatrix2.loadIdentity();
 		VPUniforms.mViewHeight = viewheight;
 		int fogmode = Viewpoint.bDoOrtho && (lightmode == ELightMode::ZDoomSoftware) ? 2 : gl_fogmode; // Force radial if Ortho and ZDoomSoftware
@@ -1089,18 +1090,41 @@ void HWDrawInfo::DrawEndScene2D(sector_t * viewsector, FRenderState &state)
 		if (vrpl->ReadyWeapon) vrTune[0] = DoomVR_GetTune(vrpl->ReadyWeapon->GetClass()->TypeName, true);
 		if (vrpl->OffhandWeapon) vrTune[1] = DoomVR_GetTune(vrpl->OffhandWeapon->GetClass()->TypeName, true);
 	}
-	const bool vrHands = DoomVR_WeaponMatrix(viewwindowx + vrw / 2, viewwindowy + vrh / 2, vrsx, vrsy, vrm, 0, &vrTune[0]);
-	if (vrHands) vp.mProjectionMatrix.loadMatrix(vrm);
+	// Both eyes in one pass (multiview): each eye's matrix, the pair to the
+	// shader; the drawing eye is the middle one again after.
+	const bool vrOnePass = DoomVR_OnePass();
+	auto weaponMatrix = [&](HWViewpointUniforms& u, int hand) -> bool
+	{
+		if (!vrOnePass)
+		{
+			if (!DoomVR_WeaponMatrix(viewwindowx + vrw / 2, viewwindowy + vrh / 2, vrsx, vrsy, vrm, hand, &vrTune[hand])) return false;
+			u.mProjectionMatrix.loadMatrix(vrm);
+			return true;
+		}
+		float m1[16];
+		DoomVR_SetDrawingEye(0);
+		bool ok = DoomVR_WeaponMatrix(viewwindowx + vrw / 2, viewwindowy + vrh / 2, vrsx, vrsy, vrm, hand, &vrTune[hand]);
+		DoomVR_SetDrawingEye(1);
+		ok = ok && DoomVR_WeaponMatrix(viewwindowx + vrw / 2, viewwindowy + vrh / 2, vrsx, vrsy, m1, hand, &vrTune[hand]);
+		DoomVR_SetDrawingEye(2);
+		if (!ok) return false;
+		VSMatrix e0, e1;
+		e0.loadMatrix(vrm);
+		e1.loadMatrix(m1);
+		u.mProjectionMatrix = e0;
+		u.SetStereo(e0, e1);
+		return true;
+	};
+	const bool vrHands = weaponMatrix(vp, 0);
 
 	screen->mViewpoints->SetViewpoint(state, &vp);
 	state.EnableDepthTest(false);
 	state.EnableMultisampling(false);
 
 	DrawPlayerSprites(false, state, vrHands ? 0 : -1);
-	if (vrHands && DoomVR_WeaponMatrix(viewwindowx + vrw / 2, viewwindowy + vrh / 2, vrsx, vrsy, vrm, 1, &vrTune[1]))
+	HWViewpointUniforms vpLeft = vp;
+	if (vrHands && weaponMatrix(vpLeft, 1))
 	{
-		HWViewpointUniforms vpLeft = vp;
-		vpLeft.mProjectionMatrix.loadMatrix(vrm);
 		screen->mViewpoints->SetViewpoint(state, &vpLeft);
 		DrawPlayerSprites(false, state, 1);
 		screen->mViewpoints->SetViewpoint(state, &vp);
@@ -1191,6 +1215,18 @@ void HWDrawInfo::DrawEndScene2D(sector_t * viewsector, FRenderState &state)
 		{
 			HWViewpointUniforms cvp = VPUniforms;	// this eye's projection, as it is
 			cvp.mViewMatrix.loadIdentity();			// looking straight ahead from the eye
+			if (vrOnePass)
+			{
+				// One pass: each eye's own projection, straight ahead from that eye.
+				float pm[16];
+				VSMatrix p0, p1;
+				DoomVR_EyeProjection(0, screen->GetZNear(), screen->GetZFar(), pm);
+				p0.loadMatrix(pm);
+				DoomVR_EyeProjection(1, screen->GetZNear(), screen->GetZFar(), pm);
+				p1.loadMatrix(pm);
+				cvp.mProjectionMatrix = p0;
+				cvp.SetStereo(p0, p1);
+			}
 			screen->mViewpoints->SetViewpoint(state, &cvp);
 			state.SetNoSoftLightLevel();
 			state.EnableTexture(false);

@@ -43,6 +43,9 @@ EXTERN_CVAR(Float, vr_hunits_per_meter)
 // that is not being worn - or no headset at all - never turns, so without
 // these there is no way to ask "does the view follow the head, and which way"
 // from a desk. Not archived: a test value must not survive into a play session.
+// Both eyes in one pass (GL_OVR_multiview2) where the GL has it: the scene is
+// walked and drawn once for both eyes. 0 draws each eye on its own, as before.
+CVAR(Bool, vr_multiview, false, 0)	// both eyes in one pass: off (30 Nov worn: felt awful on the Frame)
 CVAR(Int, vr_eye_flip, 0, 0)	// Steam Frame diagnostic: 1 turns the eye pictures over on their way to the runtime
 CVAR(Float, vr_debug_yaw, 0.f, 0)
 CVAR(Float, vr_debug_pitch, 0.f, 0)
@@ -2463,9 +2466,18 @@ bool DoomVR_BeginPanel(int canvasWidth, int canvasHeight, int& width, int& heigh
 	// well away from it, so it is there when you look for it - and it drops
 	// to its lower place while the eyes glance down at the status bar.
 	static bool panelBar = false;
+	static int hideFrames = 0;
 	const bool bar = mode == PANEL_HUD && DoomVR_StatusBarShown();
 	if (mode != gPanelMode || (mode == PANEL_HUD && (fabs(off) > 50.0 * kToRad || bar != panelBar)))
 	{
+		// The picture changes as the panel moves (the status bar comes or
+		// goes, a menu opens): kept out of the eyes until every image the
+		// panel cycles through has been drawn again, plus one. Otherwise the
+		// Steam Frame can show an old picture at the new place - the status
+		// bar flashing up in the middle of the view (30 Nov 2026; two frames
+		// was not enough, the panel has three images).
+		if (mode != gPanelMode || bar != panelBar)
+			hideFrames = std::max(gSession->PanelImageCount(), 3) + 1;
 		if (mode == PANEL_SCREEN) gSession->PlacePanelInFrontOfHead(vr_panel_distance);
 		else
 		{
@@ -2502,6 +2514,7 @@ bool DoomVR_BeginPanel(int canvasWidth, int canvasHeight, int& width, int& heigh
 	// The co-op lobby is no level either, but its starfield is in the eyes.
 	bool DoomVR_NetLobbyUp();
 	if (!level && !DoomVR_NetLobbyUp()) gSession->SuppressWorld();
+	if (hideFrames > 0) { gSession->HidePanelThisFrame(); --hideFrames; }
 
 	gSession->BeginPanel();
 	gSession->PanelSize(width, height);
@@ -2517,6 +2530,44 @@ void DoomVR_SetDrawingEye(int eye)
 {
 	gDrawingEye = eye;
 }
+
+/*
+	Eye 2 is the middle eye: the one view both eyes are drawn from in one pass
+	(multiview). Half way between the two eyes, looking the way they look, and
+	seeing what either of them sees. Everything placed "as seen from the eye
+	being drawn" (hands, guns, the weapon wheel, holster markers) is placed
+	from it then, and the shader moves it on to each real eye - so it lands
+	where it would for that eye.
+*/
+static pcvrxr::View EyeViewOf(int eye)
+{
+	if (eye != 2) return gSession->GetView(eye);
+	const pcvrxr::View& a = gSession->GetView(0);
+	const pcvrxr::View& b = gSession->GetView(1);
+	pcvrxr::View c = a;
+	c.pose.position = { (a.pose.position.x + b.pose.position.x) * 0.5f, (a.pose.position.y + b.pose.position.y) * 0.5f,
+	                    (a.pose.position.z + b.pose.position.z) * 0.5f };
+	pcvrxr::Quat qb = b.pose.orientation;
+	const pcvrxr::Quat& qa = a.pose.orientation;
+	if (qa.x * qb.x + qa.y * qb.y + qa.z * qb.z + qa.w * qb.w < 0) qb = { -qb.x, -qb.y, -qb.z, -qb.w };
+	pcvrxr::Quat q{ qa.x + qb.x, qa.y + qb.y, qa.z + qb.z, qa.w + qb.w };
+	const float n = sqrtf(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+	if (n > 1e-6f) { q.x /= n; q.y /= n; q.z /= n; q.w /= n; c.pose.orientation = q; }
+	c.fov.left = std::min(a.fov.left, b.fov.left);
+	c.fov.right = std::max(a.fov.right, b.fov.right);
+	c.fov.up = std::max(a.fov.up, b.fov.up);
+	c.fov.down = std::min(a.fov.down, b.fov.down);
+	return c;
+}
+
+static bool gMultiviewSupported = false;
+void DoomVR_SetMultiviewSupported(bool on) { gMultiviewSupported = on; }
+bool DoomVR_MultiviewFrame() { return DoomVR_Active() && gMultiviewSupported && vr_multiview; }
+// The scene being drawn now is the one-pass one (set by the render loop round it).
+static bool gOnePass = false;
+void DoomVR_SetOnePass(bool on) { gOnePass = on; }
+bool DoomVR_OnePass() { return gOnePass; }
+int DoomVR_DrawingEye() { return gDrawingEye; }
 
 bool DoomVR_WeaponMatrix(float cx, float cy, float sx, float sy, float out[16], int handIndex, const DoomVR_WeaponTune* tune)
 {
@@ -2619,10 +2670,11 @@ bool DoomVR_WeaponMatrix(float cx, float cy, float sx, float sy, float out[16], 
 	};
 
 	float view[16], proj[16], m[16];
-	pcvrxr::ViewMatrix(gSession->GetView(gDrawingEye).pose, view);
+	const pcvrxr::View drawView = EyeViewOf(gDrawingEye);
+	pcvrxr::ViewMatrix(drawView.pose, view);
 	// Near and far in metres: the weapon is drawn without depth testing, so
 	// these only have to contain it.
-	pcvrxr::ProjectionMatrix(gSession->GetView(gDrawingEye).fov, 0.05f, 100.f, proj);
+	pcvrxr::ProjectionMatrix(drawView.fov, 0.05f, 100.f, proj);
 	MatMul(h2r, s2h, m);
 	MatMul(view, m, m);
 	MatMul(proj, m, out);
@@ -3034,7 +3086,8 @@ void DoomVR_WeaponKick(bool melee, bool thrust)
 bool DoomVR_HandModelMatrix(float out[16])
 {
 	if (!DoomVR_Active()) return false;
-	const pcvrxr::Pose& eyePose = gSession->GetView(gDrawingEye).pose;
+	const pcvrxr::View drawView = EyeViewOf(gDrawingEye);
+	const pcvrxr::Pose& eyePose = drawView.pose;
 	const bool leftHand = gDrawingHand == 1;
 	pcvrxr::Pose grip;
 	// The AIM pose, not the grip: measured, the convention the mods were made
@@ -3154,7 +3207,8 @@ double DoomVR_WheelAngle(int i, int n)
 bool DoomVR_WheelFrame(float out[16])
 {
 	if (!gWheelOpen || !DoomVR_Active()) return false;
-	const pcvrxr::Pose& eyePose = gSession->GetView(gDrawingEye).pose;
+	const pcvrxr::View drawView = EyeViewOf(gDrawingEye);
+	const pcvrxr::Pose& eyePose = drawView.pose;
 	const pcvrxr::Quat& qe = eyePose.orientation;
 	const pcvrxr::Quat qi{ -qe.x, -qe.y, -qe.z, qe.w };
 	const float u = float(vr_hunits_per_meter);
@@ -3276,7 +3330,8 @@ bool DoomVR_HolsterMarker(int i, float out[16], double& handDist, bool& ready)
 	ready = i == gHolsterInside[z.hand] && NowMs() - gHolsterEnteredMs[z.hand] <= kHolsterReachMs;
 	const double lift = std::clamp(double(vr_phys_holster_lift), 0.0, 0.20);
 	const pcvrxr::Vec3 p = BodyPoint(z.spotOut, z.spotDown - lift, z.spotBehind);
-	const pcvrxr::Pose& eyePose = gSession->GetView(gDrawingEye).pose;
+	const pcvrxr::View drawView = EyeViewOf(gDrawingEye);
+	const pcvrxr::Pose& eyePose = drawView.pose;
 	const pcvrxr::Quat& qe = eyePose.orientation;
 	const pcvrxr::Quat qi{ -qe.x, -qe.y, -qe.z, qe.w };
 	const pcvrxr::Vec3 d = Rotate(qi, p.x - eyePose.position.x, p.y - eyePose.position.y, p.z - eyePose.position.z);
@@ -3495,7 +3550,8 @@ bool DoomVR_HandsMatrix(int hand, float out[16], DoomVR_HandInput& in, int mode,
 		origin = { pivot.x + rel.x + mv.x, pivot.y + rel.y + mv.y, pivot.z + rel.z + mv.z };
 	}
 
-	const pcvrxr::Pose& eyePose = gSession->GetView(gDrawingEye).pose;
+	const pcvrxr::View drawView = EyeViewOf(gDrawingEye);
+	const pcvrxr::Pose& eyePose = drawView.pose;
 	const pcvrxr::Quat& qe = eyePose.orientation;
 	const pcvrxr::Quat qi{ -qe.x, -qe.y, -qe.z, qe.w };
 	const pcvrxr::Vec3 d = Rotate(qi, origin.x - eyePose.position.x, origin.y - eyePose.position.y, origin.z - eyePose.position.z);
@@ -3677,7 +3733,7 @@ void DoomVR_EyeSize(int& width, int& height)
 
 void DoomVR_EyeProjection(int eye, float nearZ, float farZ, float out[16])
 {
-	pcvrxr::ProjectionMatrix(gSession->GetView(eye).fov, nearZ, farZ, out);
+	pcvrxr::ProjectionMatrix(EyeViewOf(eye).fov, nearZ, farZ, out);
 }
 
 /*
@@ -3886,7 +3942,7 @@ DoomVR_EyeView DoomVR_GetEyeView(int eye, double playerYawDegrees, double ticFra
 	DoomVR_EyeView ev;
 	if (!DoomVR_Active()) return ev;
 
-	const pcvrxr::View& v = gSession->GetView(eye);
+	const pcvrxr::View v = EyeViewOf(eye);
 
 	double yaw, pitchUp, roll;
 	ToYawPitchRoll(v.pose.orientation, yaw, pitchUp, roll);
@@ -4472,6 +4528,11 @@ int DoomVR_LobbyStars(int, int, int, DoomVR_StarRect*, int) { return -1; }
 void DoomVR_EyeSize(int& width, int& height) { width = height = 0; }
 void DoomVR_EyeProjection(int, float, float, float out[16]) { memset(out, 0, 16 * sizeof(float)); }
 DoomVR_EyeView DoomVR_GetEyeView(int, double, double) { return DoomVR_EyeView(); }
+void DoomVR_SetMultiviewSupported(bool) {}
+bool DoomVR_MultiviewFrame() { return false; }
+void DoomVR_SetOnePass(bool) {}
+bool DoomVR_OnePass() { return false; }
+int DoomVR_DrawingEye() { return 0; }
 bool DoomVR_RoomPending(double&, double&) { return false; }
 bool DoomVR_RealCrouch() { return false; }
 void DoomVR_DrawMenuPointer() {}

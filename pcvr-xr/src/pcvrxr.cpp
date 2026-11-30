@@ -809,11 +809,16 @@ bool Session::BringUp(const Config& cfg) {
     // from here. Connect() deliberately asks for neither.
     {
         const char* renderer = (const char*)glGetString(GL_RENDERER);
-        m->finishEyes = renderer != nullptr && strstr(renderer, "zink") != nullptr;
+        // Steam Frame (Zink), 30 Nov 2026: every change to the hand-over since
+        // 6 Nov (a flush 10 Nov, a wait 28 Nov, a wait an eye, then holding the
+        // whole frame) made it play worse in a headset than 6 Nov's, which
+        // ran at 90 Hz. So the hand-over is 6 Nov's again: no flush, no wait.
+        // PCVRXR_FINISH_EYES=1 still turns the held frame and one wait on.
+        m->finishEyes = false;
         if (const char* env = getenv("PCVRXR_FINISH_EYES")) m->finishEyes = env[0] == '1';
         m->Log("pcvr-xr: GL_RENDERER %s - %s", renderer ? renderer : "(none)",
-               m->finishEyes ? "each frame's drawing is waited for before the last eye goes (glFinish)"
-                             : "eyes handed over after a flush");
+               m->finishEyes ? "eyes and panel held to the frame's end, one wait (glFinish), then all handed over"
+                             : "eyes handed over as drawn (6 Nov hand-over: no flush, no wait)");
     }
     if (!LoadGL(m->gl)) {
         m->failure = "this OpenGL context has no framebuffer objects";
@@ -1058,13 +1063,13 @@ bool Session::BeginFrame() {
     m->eyesDrawn = false;
     m->panelDrawn = false;
     m->suppressWorld = false;
+    m->panelHidden = false;
     m->frameState = { XR_TYPE_FRAME_STATE };
     if (!m->Check(xrWaitFrame(m->session, nullptr, &m->frameState), "xrWaitFrame")) return false;
 
     XrFrameBeginInfo bi{ XR_TYPE_FRAME_BEGIN_INFO };
     if (!m->Check(xrBeginFrame(m->session, &bi), "xrBeginFrame")) return false;
     m->frameBegun = true;   // from here EndFrame MUST be reached
-    m->eyesEnded = 0;
     m->shouldRender = m->frameState.shouldRender == XR_TRUE;
     if (!m->shouldRender) return false;
 
@@ -1151,6 +1156,8 @@ void Session::ApplyTestHand() {
 void Session::BeginEye(int eye) {
     if (!m->frameBegun || !m->shouldRender || m->IsD3D()) return;
     Eye& e = m->eyes[eye];
+    // The same eye drawn twice in a frame: the held image goes first.
+    if (m->eyeReleasePending[eye]) m->ReleaseHeld();
 
     XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
     if (!m->Check(xrAcquireSwapchainImage(e.swapchain, &ai, &e.index), "xrAcquireSwapchainImage")) return;
@@ -1297,25 +1304,38 @@ void Session::EndEye(int eye) {
     // otherwise still be holding the last eye's work when the frame is
     // submitted, and the compositor shows that eye a frame late: one eye
     // steady, the other lagging and jumping. A flush is nearly free.
+    // On Android (the Frame, Quest) it is off again: 6 Nov's hand-over had
+    // none and played best on the Frame (see BringUp).
+#ifndef __ANDROID__
     glFlush();
+#else
+    if (m->finishEyes) glFlush();
+#endif
 
     /*
         The flush is not enough on Zink. It hands the work to Vulkan, but the
         compositor is told nothing it can wait on: the swapchain image is
-        shared, not fenced, so it reads the last eye while the GPU is still
-        drawing it, or shows what that image held a few frames ago. The first
-        eye has the second eye's drawing time to finish; the second has none,
-        and steady at one moment, wrong at the next, it jumps when the head
-        moves - like AFR (players on the Steam Frame, 9 and 27 Nov 2026; still
-        there with the flush). A lighter game sometimes wins the race, so it
-        comes and goes. Waiting for the GPU once a frame, before the LAST eye
-        is handed over, covers both eyes (GL runs in order). Only on Zink, where
+        shared, not fenced, so it can read an eye while the GPU is still
+        drawing it (players on the Steam Frame, 9 and 27 Nov 2026: one eye
+        lagging and jumping when the head moves, like AFR).
+
+        1.3.8 waited once, before the last eye was handed over: "different,
+        still AFR" (Level4242, 30 Nov). 1.3.9 waited before each eye: no
+        better in a headset, and slower (78 fps in E1M1 against 83-86), since
+        the processor sat idle while each eye was drawn.
+
+        Now nothing is handed over until the frame is done: each eye (and the
+        panel) is held, and at the frame's end one wait covers all of them and
+        they go together (ReleaseHeld). One wait a frame, as 1.3.8, but no
+        image leaves before its drawing is finished. Only on Zink, where
         nothing else waits; PCVRXR_FINISH_EYES=0/1 overrides.
     */
-    if (m->finishEyes && ++m->eyesEnded >= 2) glFinish();
-
-    XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
-    xrReleaseSwapchainImage(e.swapchain, &ri);
+    if (m->finishEyes) {
+        m->eyeReleasePending[eye] = true;
+    } else {
+        XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+        xrReleaseSwapchainImage(e.swapchain, &ri);
+    }
 
     m->projViews[eye].pose = m->xrViews[eye].pose;
     m->projViews[eye].fov = m->xrViews[eye].fov;
@@ -1359,8 +1379,18 @@ void Session::EndEye(int eye) {
 #endif
 }
 
+void Session::Impl::ReleaseHeld() {
+    if (!eyeReleasePending[0] && !eyeReleasePending[1] && !panelReleasePending) return;
+    glFinish();
+    XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+    for (int i = 0; i < 2; ++i)
+        if (eyeReleasePending[i]) { xrReleaseSwapchainImage(eyes[i].swapchain, &ri); eyeReleasePending[i] = false; }
+    if (panelReleasePending) { xrReleaseSwapchainImage(panelSwapchain, &ri); panelReleasePending = false; }
+}
+
 void Session::EndFrame() {
     if (!m->frameBegun) return;
+    m->ReleaseHeld();
 
     /*
         A dump is spent only once it has written something.
@@ -1430,7 +1460,7 @@ void Session::EndFrame() {
     uint32_t layerCount = 0;
     if (m->shouldRender && m->eyesDrawn && !m->suppressWorld)
         layers[layerCount++] = (XrCompositionLayerBaseHeader*)&world;
-    if (m->shouldRender && m->panelDrawn) layers[layerCount++] = (XrCompositionLayerBaseHeader*)&panel;
+    if (m->shouldRender && m->panelDrawn && !m->panelHidden) layers[layerCount++] = (XrCompositionLayerBaseHeader*)&panel;
 
     XrFrameEndInfo ei{ XR_TYPE_FRAME_END_INFO };
     ei.displayTime = m->frameState.predictedDisplayTime;
@@ -1809,6 +1839,7 @@ void Session::Shutdown() {
     // A frame that was begun has to be ended even now, or the runtime is left
     // mid-frame and the next process to ask for a session finds it busy.
     if (m->frameBegun) {
+        m->ReleaseHeld();
         XrFrameEndInfo ei{ XR_TYPE_FRAME_END_INFO };
         ei.displayTime = m->frameState.predictedDisplayTime;
         ei.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;

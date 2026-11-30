@@ -301,7 +301,9 @@ struct Session::Impl {
     uint64_t runtimeVersion = 0;
     bool flipEyes = false;      // the eye copy turns the picture over (Config::flipEyes)
     bool finishEyes = false;    // wait for the frame's drawing before the last eye is handed over (Zink)
-    int eyesEnded = 0;          // EndEye calls since xrBeginFrame
+    bool eyeReleasePending[2] = { false, false };  // finishEyes: drawn, waiting for the one wait at the frame's end
+    bool panelReleasePending = false;
+    void ReleaseHeld();                     // finishEyes: one glFinish, then every held image goes
     std::string failure;
 
     float debugYaw = 0.0f;
@@ -374,6 +376,7 @@ struct Session::Impl {
     bool panelReady = false;
     bool panelDrawn = false;    // this frame
     bool suppressWorld = false; // this frame
+    bool panelHidden = false;   // this frame (HidePanelThisFrame)
     bool eyesDrawn = false;     // this frame
 
     // XR_FB_display_refresh_rate, when the runtime has it.
