@@ -30,6 +30,9 @@
 #include "version.h"
 #include "d_defcvars.h"
 
+EXTERN_CVAR(Int, gl_texture_filter)
+CVAR(Bool, vr_texture_filter_repaired, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
+
 
 void D_GrabCVarDefaults()
 {
@@ -125,6 +128,12 @@ void D_GrabCVarDefaults()
 			SHOULD_BLACKLIST(anonstats_port)
 			SHOULD_BLACKLIST(anonstats_host)
 			SHOULD_BLACKLIST(sentstats_hwr_done)
+			// DoomVR: the texture filter is the player's. DOOM 64 CE, PSX Doom CE
+			// and PSX Final Doom CE set it to 0 (nearest, no mipmaps); the setting
+			// is saved, so every game played after one of them shimmered in the
+			// distance, in a headset most of all (Steam Frame). The
+			// house filter (6) keeps their sharp pixels up close anyway.
+			SHOULD_BLACKLIST(gl_texture_filter)
 
 			var = FindCVar(CurrentFindCVar.GetChars(), NULL);
 
@@ -158,6 +167,19 @@ void D_GrabCVarDefaults()
 				sc.ScriptMessage("Unknown cvar '%s' in defcvars", sc.String);
 				sc.MustGetString(); // to ignore the value of the cvar
 			}
+		}
+	}
+
+	// DoomVR: once per settings file, a texture filter those mods left at 0
+	// goes back to the house filter (see the blacklist above). A player who
+	// sets 0 again afterwards keeps it.
+	if (!vr_texture_filter_repaired)
+	{
+		vr_texture_filter_repaired = true;
+		if (gl_texture_filter == 0)
+		{
+			gl_texture_filter = 6;
+			Printf("DoomVR: texture filter put back to 6 (a DOOM CE game had left it at 0, which shimmers)\n");
 		}
 	}
 }

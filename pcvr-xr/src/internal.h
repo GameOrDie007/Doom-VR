@@ -201,6 +201,8 @@ struct Eye {
     uint32_t index = 0;   // the image acquired this frame
     int width = 0, height = 0;
     int swapW = 0, swapH = 0;   // the swapchain image: bigger than the picture on a Steam Frame
+    int offsetX = 0;            // where this eye's picture starts in the image (shared pair: eye 1 is right of eye 0)
+    bool borrowed = false;      // the swapchain, images and framebuffers are eye 0's (shared pair)
 
     // The target the port actually renders into, which is NOT the swapchain
     // image. See BeginEye for why.
@@ -304,6 +306,11 @@ struct Session::Impl {
     bool eyeReleasePending[2] = { false, false };  // finishEyes: drawn, waiting for the one wait at the frame's end
     bool panelReleasePending = false;
     void ReleaseHeld();                     // finishEyes: one glFinish, then every held image goes
+    // Both eyes in ONE swapchain, side by side (Steam Frame): acquired once a
+    // frame by the first eye, released once at the frame's end, so the
+    // compositor can never show one eye's new picture beside the other's old.
+    bool pairShared = false;
+    bool pairAcquired = false;
     std::string failure;
 
     float debugYaw = 0.0f;
@@ -378,6 +385,7 @@ struct Session::Impl {
     bool suppressWorld = false; // this frame
     bool panelHidden = false;   // this frame (HidePanelThisFrame)
     bool eyesDrawn = false;     // this frame
+    bool eyeDrawn[2] = { false, false };  // this frame, each eye
 
     // XR_FB_display_refresh_rate, when the runtime has it.
     bool haveRefreshRate = false;

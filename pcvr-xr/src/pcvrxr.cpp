@@ -561,18 +561,47 @@ bool Session::Impl::CreateSwapchains() {
     }
 #endif
 
+    /*
+        Both eyes in one swapchain on the Steam Frame, side by side.
+
+        With a swapchain for each eye, the Frame's compositor takes each eye's
+        newest finished picture on its own. When the second eye's drawing is
+        not done in time it shows this frame's left eye beside the last
+        frame's right one: the eyes out of step, the world seeming to run at
+        half rate while the gun (still in the hand) looks smooth, and whether
+        it happens depends on the timing a run happens to settle into.
+        One image for both eyes is one picture: late or on time, both eyes are
+        from the same frame. PCVRXR_SHARED_EYES=0 goes back to one each.
+    */
+    pairShared = false;
+#ifdef __ANDROID__
+    if (haveFrameControllers && useSceneTarget && eyeCount == 2) pairShared = true;
+    if (const char* env = getenv("PCVRXR_SHARED_EYES")) pairShared = pairShared && env[0] != '0';
+#endif
+    pairAcquired = false;
+
     for (int e = 0; e < eyeCount; ++e) {
         Eye& eye = eyes[e];
         eye.width = eyeW;
         eye.height = eyeH;
         eye.swapW = eyeW + pad;
         eye.swapH = eyeH + pad;
+        eye.offsetX = pairShared ? e * eye.swapW : 0;
+        eye.borrowed = false;
 
+        if (pairShared && e == 1) {
+            // Eye 0's image, its right half.
+            eye.swapchain = eyes[0].swapchain;
+            eye.images = eyes[0].images;
+            eye.fbos = eyes[0].fbos;
+            eye.depth = 0;
+            eye.borrowed = true;
+        } else {
         XrSwapchainCreateInfo sci{ XR_TYPE_SWAPCHAIN_CREATE_INFO };
         sci.usageFlags = XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
         sci.format = chosen;
         sci.sampleCount = 1;
-        sci.width = eye.swapW;
+        sci.width = pairShared ? eye.swapW * 2 : eye.swapW;
         sci.height = eye.swapH;
         sci.faceCount = 1;
         sci.arraySize = 1;
@@ -589,7 +618,7 @@ bool Session::Impl::CreateSwapchains() {
         gl.GenFramebuffers((GLsizei)imageCount, eye.fbos.data());
         gl.GenRenderbuffers(1, &eye.depth);
         gl.BindRenderbuffer(GL_RENDERBUFFER, eye.depth);
-        gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, eye.swapW, eye.swapH);
+        gl.RenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, (GLsizei)sci.width, eye.swapH);
         for (uint32_t i = 0; i < imageCount; ++i) {
             // The swapchain image is a texture the runtime created, and it
             // arrives with GL's defaults - which include a minification filter
@@ -614,6 +643,10 @@ bool Session::Impl::CreateSwapchains() {
                 Log("pcvr-xr: %s", failure.c_str());
                 return false;
             }
+        }
+        if (pairShared)
+            Log("pcvr-xr: Steam Frame: both eyes in one swapchain, %dx%d, side by side - never one eye a frame behind the other",
+                (int)sci.width, eye.swapH);
         }
         /*
             The target the port renders into, which is NOT the swapchain image.
@@ -654,7 +687,7 @@ bool Session::Impl::CreateSwapchains() {
 
         gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
         Log("pcvr-xr: eye %d swapchain %dx%d, %u images, rendering via its own target",
-            e, eyeW, eyeH, imageCount);
+            e, eyeW, eyeH, (unsigned)eye.images.size());
     }
 
     xrViews.assign(eyeCount, { XR_TYPE_VIEW });
@@ -1061,6 +1094,7 @@ bool Session::BeginFrame() {
     if (!m->running) return false;
 
     m->eyesDrawn = false;
+    m->eyeDrawn[0] = m->eyeDrawn[1] = false;
     m->panelDrawn = false;
     m->suppressWorld = false;
     m->panelHidden = false;
@@ -1156,6 +1190,21 @@ void Session::ApplyTestHand() {
 void Session::BeginEye(int eye) {
     if (!m->frameBegun || !m->shouldRender || m->IsD3D()) return;
     Eye& e = m->eyes[eye];
+    if (m->pairShared) {
+        // One image for both eyes: the first eye of the frame takes it, and
+        // it goes back once, at the frame's end (ReleaseHeld). An eye drawn
+        // again draws over its own half.
+        if (!m->pairAcquired) {
+            uint32_t index = 0;
+            XrSwapchainImageAcquireInfo ai{ XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO };
+            if (!m->Check(xrAcquireSwapchainImage(m->eyes[0].swapchain, &ai, &index), "xrAcquireSwapchainImage")) return;
+            XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
+            wi.timeout = XR_INFINITE_DURATION;
+            xrWaitSwapchainImage(m->eyes[0].swapchain, &wi);
+            m->eyes[0].index = m->eyes[1].index = index;
+            m->pairAcquired = true;
+        }
+    } else {
     // The same eye drawn twice in a frame: the held image goes first.
     if (m->eyeReleasePending[eye]) m->ReleaseHeld();
 
@@ -1164,6 +1213,7 @@ void Session::BeginEye(int eye) {
     XrSwapchainImageWaitInfo wi{ XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO };
     wi.timeout = XR_INFINITE_DURATION;
     xrWaitSwapchainImage(e.swapchain, &wi);
+    }
 
     // Either into our own target, or straight into the swapchain image. The
     // second is one full-eye copy per eye per frame cheaper - about 1.4 GB a
@@ -1269,11 +1319,12 @@ void Session::EndEye(int eye) {
         */
         // Turned over where the compositor would show it upside down
         // (Config::flipEyes): the destination's rows run top to bottom.
+        const int ox = e.offsetX;
         if (m->flipEyes)
-            m->gl.BlitFramebuffer(0, 0, e.width, e.height, 0, e.height, e.width, 0,
+            m->gl.BlitFramebuffer(0, 0, e.width, e.height, ox, e.height, ox + e.width, 0,
                                   GL_COLOR_BUFFER_BIT, GL_NEAREST);
         else
-            m->gl.BlitFramebuffer(0, 0, e.width, e.height, 0, 0, e.width, e.height,
+            m->gl.BlitFramebuffer(0, 0, e.width, e.height, ox, 0, ox + e.width, e.height,
                                   GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
         const GLenum err = glGetError();
@@ -1306,10 +1357,14 @@ void Session::EndEye(int eye) {
     // steady, the other lagging and jumping. A flush is nearly free.
     // On Android (the Frame, Quest) it is off again: 6 Nov's hand-over had
     // none and played best on the Frame (see BringUp).
+    // With both eyes in one image (the Frame) each eye is flushed again: the
+    // graphics chip starts on the first eye while the second is still being
+    // set up, so the frame is done sooner, and nothing is handed over until
+    // both are in.
 #ifndef __ANDROID__
     glFlush();
 #else
-    if (m->finishEyes) glFlush();
+    if (m->finishEyes || m->pairShared) glFlush();
 #endif
 
     /*
@@ -1330,7 +1385,9 @@ void Session::EndEye(int eye) {
         image leaves before its drawing is finished. Only on Zink, where
         nothing else waits; PCVRXR_FINISH_EYES=0/1 overrides.
     */
-    if (m->finishEyes) {
+    if (m->pairShared) {
+        // Released once, both eyes in, at the frame's end (ReleaseHeld).
+    } else if (m->finishEyes) {
         m->eyeReleasePending[eye] = true;
     } else {
         XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
@@ -1340,10 +1397,11 @@ void Session::EndEye(int eye) {
     m->projViews[eye].pose = m->xrViews[eye].pose;
     m->projViews[eye].fov = m->xrViews[eye].fov;
     m->projViews[eye].subImage.swapchain = e.swapchain;
-    m->projViews[eye].subImage.imageRect.offset = { 0, 0 };
+    m->projViews[eye].subImage.imageRect.offset = { e.offsetX, 0 };
     m->projViews[eye].subImage.imageRect.extent = { e.width, e.height };
     m->projViews[eye].subImage.imageArrayIndex = 0;
     m->eyesDrawn = true;
+    if (eye >= 0 && eye < 2) m->eyeDrawn[eye] = true;
 
     /*
         Is the swapchain image still the swapchain image?
@@ -1380,9 +1438,13 @@ void Session::EndEye(int eye) {
 }
 
 void Session::Impl::ReleaseHeld() {
+    XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
+    if (pairAcquired) {
+        xrReleaseSwapchainImage(eyes[0].swapchain, &ri);
+        pairAcquired = false;
+    }
     if (!eyeReleasePending[0] && !eyeReleasePending[1] && !panelReleasePending) return;
     glFinish();
-    XrSwapchainImageReleaseInfo ri{ XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO };
     for (int i = 0; i < 2; ++i)
         if (eyeReleasePending[i]) { xrReleaseSwapchainImage(eyes[i].swapchain, &ri); eyeReleasePending[i] = false; }
     if (panelReleasePending) { xrReleaseSwapchainImage(panelSwapchain, &ri); panelReleasePending = false; }
@@ -1456,9 +1518,18 @@ void Session::EndFrame() {
         }
     }
 
+    // The world only when every eye was drawn this frame: an eye that was
+    // not would be shown from whatever its view last held - or, before it was
+    // ever drawn, from no swapchain at all (the runtime refuses the frame).
+    const bool everyEye = m->eyeCount < 2 || (m->eyeDrawn[0] && m->eyeDrawn[1]);
+    if (m->eyesDrawn && !everyEye) {
+        static int told = 0;
+        if (told++ < 3)
+            m->Log("pcvr-xr: only eye %d drawn this frame - the world is left out of it", m->eyeDrawn[0] ? 0 : 1);
+    }
     const XrCompositionLayerBaseHeader* layers[2] = {};
     uint32_t layerCount = 0;
-    if (m->shouldRender && m->eyesDrawn && !m->suppressWorld)
+    if (m->shouldRender && m->eyesDrawn && everyEye && !m->suppressWorld)
         layers[layerCount++] = (XrCompositionLayerBaseHeader*)&world;
     if (m->shouldRender && m->panelDrawn && !m->panelHidden) layers[layerCount++] = (XrCompositionLayerBaseHeader*)&panel;
 
@@ -1468,7 +1539,19 @@ void Session::EndFrame() {
     ei.layerCount = layerCount;
     ei.layers = layerCount ? layers : nullptr;
 
-    m->Check(xrEndFrame(m->session, &ei), "xrEndFrame");
+    if (!m->Check(xrEndFrame(m->session, &ei), "xrEndFrame")) {
+        // What was in the frame the runtime turned down, so the next log says why.
+        static int told = 0;
+        if (told++ < 5)
+            m->Log("pcvr-xr: the refused frame: %u layers (world %s, panel %s); eyes drawn %d %d; "
+                   "eye swapchains %llx %llx, panel swapchain %llx; shared pair %s",
+                   layerCount, layerCount && layers[0] == (XrCompositionLayerBaseHeader*)&world ? "in" : "out",
+                   (m->shouldRender && m->panelDrawn && !m->panelHidden) ? "in" : "out",
+                   (int)m->eyeDrawn[0], (int)m->eyeDrawn[1],
+                   (unsigned long long)(uintptr_t)m->projViews[0].subImage.swapchain,
+                   (unsigned long long)(uintptr_t)(m->projViews.size() > 1 ? m->projViews[1].subImage.swapchain : XR_NULL_HANDLE),
+                   (unsigned long long)(uintptr_t)m->panelSwapchain, m->pairShared ? "yes" : "no");
+    }
     m->frameBegun = false;
     if (!m->IsD3D()) m->gl.BindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -1785,7 +1868,7 @@ void Session::Impl::DumpEye(int e) {
     {
         // OpenGL ES reads back RGBA only; the dump stays RGB.
         std::vector<uint8_t> rgba((size_t)eyeW * eyeH * 4);
-        glReadPixels(0, 0, eyeW, eyeH, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glReadPixels(eyes[e].offsetX, 0, eyeW, eyeH, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
         for (size_t i = 0, n = (size_t)eyeW * eyeH; i < n; ++i) {
             px[i * 3 + 0] = rgba[i * 4 + 0];
             px[i * 3 + 1] = rgba[i * 4 + 1];
@@ -1850,6 +1933,13 @@ void Session::Shutdown() {
 
     for (int e = 0; e < 2; ++e) {
         Eye& eye = m->eyes[e];
+        if (eye.borrowed) {
+            // Eye 0's swapchain and framebuffers: eye 0 lets them go.
+            eye.fbos.clear();
+            eye.images.clear();
+            eye.swapchain = XR_NULL_HANDLE;
+            eye.borrowed = false;
+        }
         if (!eye.fbos.empty() && m->gl.DeleteFramebuffers) {
             m->gl.DeleteFramebuffers((GLsizei)eye.fbos.size(), eye.fbos.data());
             eye.fbos.clear();
