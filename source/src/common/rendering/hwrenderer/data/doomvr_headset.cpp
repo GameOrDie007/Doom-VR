@@ -38,6 +38,7 @@
 
 EXTERN_CVAR(Int, vr_mode)
 EXTERN_CVAR(Float, vr_hunits_per_meter)
+EXTERN_CVAR(Bool, cl_capfps)
 
 // Synthetic head rotation, added to whatever the runtime reports. A headset
 // that is not being worn - or no headset at all - never turns, so without
@@ -170,6 +171,8 @@ CVAR(Bool, vr_debug_haptics, false, 0)
 CVAR(Bool, vr_recoil, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 CVAR(Int, vr_control_scheme, 0, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 
+bool DoomVR_ModMenuOpen();	// p_user.cpp
+
 // The Leftorium (left-handed play): pcvr-xr swaps the controllers under us,
 // so everything that asks for the right hand - aim, trigger, buttons,
 // haptics - gets the left controller. Only drawing needs to know: a model
@@ -184,7 +187,7 @@ CVAR(Bool, vr_swap_sticks, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 static bool SticksSwapped() { return Leftorium() != bool(vr_swap_sticks); }
 
 // The flat game's walking bob on the weapon. Off in a headset: the gun is in
-// a tracked hand, which does its own moving. Some like it; VR Options.
+// a tracked hand, which does its own moving. Some like it; VR Fine-Tuning.
 CVAR(Bool, vr_weapon_bob, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 
 // A 3D weapon model's size and place in the hand, on top of what its own
@@ -202,7 +205,10 @@ CVAR(Bool, vr_weapon_bob, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 // The flat game's weapon models are built out in front of an origin at the
 // eye; this puts that origin above and behind the hand, so the gun itself is
 // in it.
-CVAR(Bool, vr_phys_holsters, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
+// Holsters: 0 off, 1 the hip, 2 the shoulder rig. It was an on/off switch: a
+// settings file's true and false read as 1 and 0, so nobody's choice is lost.
+CVAR(Int, vr_phys_holsters, 1, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
+bool DoomVR_ShoulderRig() { return vr_phys_holsters == 2; }
 CVAR(Float, vr_phys_holster_lift, 0.f, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)	// m, seated reach: lifts both holsters, up to 0.2
 // More places on the body: the other guns over the other shoulder, on the
 // other hip and across the chest, an ammo pouch and grenades for the other
@@ -234,6 +240,7 @@ CVAR(Bool, vr_debug_blend_in_scene, false, 0)
 // on SteamVR a Quest's menu button can open SteamVR's own overlay instead (a
 // Quest 3 player, Flat2VR, 21 Nov 2026), so the first time either is seen in a
 // level, a card says how to open the game's menu.
+CVAR(String, vr_jump_moved, "", CVAR_ARCHIVE | CVAR_GLOBALCONFIG)	// the games whose old jump button was looked at (JumpOffTheWalkingHand), ";name;name;"; "!" once the player was told
 CVAR(Bool, vr_index_menu_card, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 class FFont;
 void C_MidPrint(FFont* font, const char* message, bool bold);	// g_statusbar
@@ -266,7 +273,7 @@ void DoomVR_UnsupportedBackend(const char* backend)
 
 // The spectator view: the monitor shows a
 // steady, level cut-out of the left eye that follows the head's turns but not
-// its wobble, for streams and recordings. On by default; 0 (VR Options, or
+// its wobble, for streams and recordings. On by default; 0 (Game Or Die Options, or
 // +vr_spectator 0 on a launcher) shows the plain eye. Menus keep the plain view.
 CVAR(Bool, vr_spectator, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 
@@ -487,6 +494,8 @@ namespace
 EXTERN_CVAR(String, vr_current_game)
 EXTERN_CVAR(String, vr_book_game)	// a My WADs file: its game, for the book (doomvr_switchgame.cpp)
 extern int paused;
+// Both palms up opens the Game Tome: off for a player whose hands rest that way.
+CVAR(Bool, vr_tome_gesture, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 
 namespace
 {
@@ -498,6 +507,8 @@ namespace
 		changes, never while the book shows. Opened in play, the game pauses
 		under it and goes on when it closes; from the pause menu it already is.
 	*/
+	// (Its off switch, Game Or Die Options > Game Tome, is bit 1 of the block's floating:
+	// the layer's GTB_NO_GESTURE.)
 	FString gToldGame;
 	int gToldHand = -1;
 	bool gTomePaused = false;
@@ -643,6 +654,11 @@ namespace
 			gToldHand = hand;
 			Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: Game Tome - the book for \"%s\" (%s)\n", *vr_current_game, dir.GetChars());
 		}
+		if (const int no = vr_tome_gesture ? 0 : 2; !s->showing && !s->open && (s->floating & 2) != no)
+		{
+			s->floating = (s->floating & ~2) | no;
+			Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: Game Tome - both palms up %s\n", no ? "does nothing (turned off)" : "opens it");
+		}
 		if (s->showing && !gTomePaused && !paused && gamestate == GS_LEVEL && menuactive == MENU_Off)
 		{
 			AddCommandString("pause");
@@ -706,6 +722,7 @@ bool DoomVR_TomeOwnsKey(unsigned message, unsigned long long wparam)
 #endif
 }
 
+const char* DoomVR_GameConfigName();	// p_user.cpp: the name of this game's own part of the settings file
 bool DoomVR_InventoryGame();	// p_user.cpp: Heretic + Hexen's layout, or Doom's
 
 namespace
@@ -1042,8 +1059,8 @@ namespace
 
 	// Each digital control and its key. VR controllers are their own device
 	// (KEY_VR_*, named VR_A, VR_RTrigger...), with their own bindings - the
-	// defaults (DoomVR_VRDefaultBinds) are what a pad's are: A use, B crouch,
-	// X reload, Y jump, grips switch weapon, the menu button opens the menu.
+	// defaults (DoomVR_VRDefaultBinds) are: A use, B jump,
+	// X reload, Y crouch, grips switch weapon, the menu button opens the menu.
 	struct PadButton { pcvrxr::Hand hand; pcvrxr::Button pcvrxr::HandState::* button; EKeyCodes key; };
 	const PadButton kButtons[] = {
 		{ pcvrxr::Hand::Right, &pcvrxr::HandState::primary,         KEY_VR_A },
@@ -1165,7 +1182,30 @@ namespace
 		{ AXIS_CODE_PAD_RTRIGGER,     AXIS_CODE_NULL },
 	};
 
-	void Stick(float x, float y, int ax, int ay, EKeyCodes base)
+	// One push in a menu is one direction. The engine cuts the stick's circle
+	// in eight, so a push left a little off level (23 degrees) was left AND up,
+	// and up or down answered at half the push left or right needed: a row's
+	// value changed and the choice slipped to the next row. Here
+	// the way a push starts is its way until the stick comes back to the
+	// middle, or is rolled well over to another side.
+	int gMenuWay = 0;		// 1 right, 2 left, 4 down, 8 up (the engine's bits)
+
+	uint8_t MenuWay(float x, float y)	// y down, as the engine's
+	{
+		const float ax = fabsf(x), ay = fabsf(y), m = sqrtf(x * x + y * y);
+		if (m < 0.35f) gMenuWay = 0;
+		else if (m >= 0.55f)
+		{
+			// Starting, one side only has to lead; after that, to change, it has
+			// to lead clearly. (Held at a true diagonal from the start: neither.)
+			const float lead = gMenuWay == 0 ? 1.2f : 2.f;
+			if (ax > lead * ay) gMenuWay = x > 0 ? 1 : 2;
+			else if (ay > lead * ax) gMenuWay = y > 0 ? 4 : 8;
+		}
+		return uint8_t(gMenuWay);
+	}
+
+	void Stick(float x, float y, int ax, int ay, EKeyCodes base, bool inMenu = false)
 	{
 		double vx = x, vy = y;
 		uint8_t bits = 0;
@@ -1174,6 +1214,7 @@ namespace
 		                     JOYCURVE[JOYCURVE_DEFAULT], JOYCURVE[JOYCURVE_DEFAULT], &bits);
 		gAxis[ax] = float(vx);
 		gAxis[ay] = float(vy);
+		if (inMenu) bits = MenuWay(x, y);
 		Joy_GenerateButtonEvents(gAxisButtons[ax], bits, 4, base);
 		gAxisButtons[ax] = bits;
 	}
@@ -1360,7 +1401,7 @@ namespace
 		for (int k = KEY_VR_A; k <= KEY_VR_RSTICK_DOWN; ++k)
 			if (!Bindings.GetBinding(k).IsEmpty() || !AutomapBindings.GetBinding(k).IsEmpty()) return;
 		static const struct { int key; const char* bind; } kGame[] = {
-			{ KEY_VR_A, "+use" }, { KEY_VR_B, "crouch" }, { KEY_VR_X, "+reload" }, { KEY_VR_Y, "+jump" },
+			{ KEY_VR_A, "+use" }, { KEY_VR_B, "+jump" }, { KEY_VR_X, "+reload" }, { KEY_VR_Y, "crouch" },
 			{ KEY_VR_RTRIGGER, "+attack" }, { KEY_VR_LTRIGGER, "+altattack" },
 			{ KEY_VR_LGRIP, "weapprev" }, { KEY_VR_RGRIP, "weapnext" }, { KEY_VR_MENU, "menu_main" },
 			{ KEY_VR_RSTICK, "+zoom" }, { KEY_VR_RSTICK_UP, "invuse" }, { KEY_VR_RSTICK_DOWN, "invnext" },
@@ -1383,13 +1424,13 @@ namespace
 	//
 	//              Doom + Doom II (official)    Heretic + Hexen (official)
 	//   A          use                          jump
-	//   B          crouch (ours)                run
+	//   B          jump (ours)                  run
 	//   X          reload (ours)                use
 	//   Y          automap                      automap
 	//   LB / RB    previous / next weapon       previous / next weapon
 	//   D-pad      weapons 2, 3, 4, 5           fly up / down, inventory left / right
 	//   L stick    run (ours)                   crouch (ours)
-	//   R stick    zoom (ours)                  use the inventory item
+	//   R stick    crouch (ours)                use the inventory item
 	//   View       scores                       scores
 	//   Menu       menu                         menu
 	//   Automap: the D-pad pans, LB / RB zoom.
@@ -1403,10 +1444,10 @@ namespace
 			{ KEY_VRF_VIEW, "+showscores" }, { KEY_VRF_MENU, "menu_main" },
 		};
 		static const Bind kDoom[] = {
-			{ KEY_VRF_A, "+use" }, { KEY_VRF_B, "crouch" }, { KEY_VRF_X, "+reload" },
+			{ KEY_VRF_A, "+use" }, { KEY_VRF_B, "+jump" }, { KEY_VRF_X, "+reload" },
 			{ KEY_VRF_DPADUP, "slot 2" }, { KEY_VRF_DPADRIGHT, "slot 3" },
 			{ KEY_VRF_DPADDOWN, "slot 4" }, { KEY_VRF_DPADLEFT, "slot 5" },
-			{ KEY_VRF_LSTICK, "+vr_run" }, { KEY_VRF_RSTICK, "+zoom" },
+			{ KEY_VRF_LSTICK, "+vr_run" }, { KEY_VRF_RSTICK, "crouch" },
 		};
 		static const Bind kInventory[] = {
 			{ KEY_VRF_A, "+jump" }, { KEY_VRF_B, "+vr_run" }, { KEY_VRF_X, "+use" },
@@ -1427,6 +1468,41 @@ namespace
 		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: Steam Frame bindings set to the %s defaults (none were bound)\n", inventory ? "Heretic + Hexen" : "Doom + Doom II");
 	}
 	bool gBindsChecked = false;
+
+	// Jump sat on Y, under the same thumb that walks and holds the stick in to
+	// run, so a running jump could not be done (Castlevania: Simon's Destiny
+	// needs one), and the Steam Frame's Doom games had no
+	// jump at all. Jump is the right hand's B now and crouch, a tap, is Y (the
+	// Frame: the right stick's click). A game still on the old layout is moved
+	// over, once; buttons a player chose are left alone, and so is a player who
+	// puts the old ones back.
+	bool gJumpMoved = false, gJumpMovedFrame = false;	// told once, in a level
+	void JumpOffTheWalkingHand()
+	{
+		const FString mark = FStringf(";%s;", DoomVR_GameConfigName());
+		FString seen = *vr_jump_moved;
+		if (seen.IndexOf(mark) >= 0) return;
+		seen += mark;
+		vr_jump_moved = seen.GetChars();
+		auto has = [](int key, const char* bind) { return Bindings.GetBinding(key).CompareNoCase(bind) == 0; };
+		if (has(KEY_VR_Y, "+jump") && has(KEY_VR_B, "crouch"))
+		{
+			Bindings.SetBind(KEY_VR_B, "+jump");
+			Bindings.SetBind(KEY_VR_Y, "crouch");
+			gJumpMoved = true;
+		}
+		bool frameJumps = false;
+		for (int k = KEY_VRF_A; k <= KEY_VRF_RGRIP; ++k) frameJumps = frameJumps || has(k, "+jump");
+		if (!frameJumps && has(KEY_VRF_B, "crouch") && has(KEY_VRF_RSTICK, "+zoom"))
+		{
+			Bindings.SetBind(KEY_VRF_B, "+jump");
+			Bindings.SetBind(KEY_VRF_RSTICK, "crouch");
+			gJumpMovedFrame = true;
+		}
+		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: jump and crouch in %s: B = %s, Y = %s%s; Frame B = %s, right stick click = %s%s\n", DoomVR_GameConfigName(),
+		       Bindings.GetBinding(KEY_VR_B).GetChars(), Bindings.GetBinding(KEY_VR_Y).GetChars(), gJumpMoved ? " (moved)" : "",
+		       Bindings.GetBinding(KEY_VRF_B).GetChars(), Bindings.GetBinding(KEY_VRF_RSTICK).GetChars(), gJumpMovedFrame ? " (moved)" : "");
+	}
 
 	// The menu pointer (vr_menu_pointer): where the weapon hand's aim ray meets
 	// the menu screen, in canvas pixels, and whether the trigger is holding a
@@ -1564,6 +1640,22 @@ namespace
 		{ "ammo pouch",     1, -0.60, -0.08,  0.40, 0.95, 0.35, 0.35,  -0.22, 0.50,  0.04 },
 		{ "grenade",        1, -0.25,  0.05,  0.15, 0.40, 0.25, 0.05,  -0.12, 0.28, -0.12 },
 	};
+	/*
+		The shoulder rig (Holsters: Shoulder rig), in place of the hip's two:
+		the one-handed gun lies level under the OTHER arm, its grip ahead, and
+		the gun hand reaches across for it; the magazines are under the gun-side
+		arm for the other hand. The long gun stays on the gun shoulder, and
+		nothing hangs at the hips. The zones are wide: under an arm a headset can
+		lose sight of the controller. Seated reach leaves both alone, since they
+		are not at the waist.
+	*/
+	const HolsterZone kRigGun   = { "shoulder rig", 0, -0.45, -0.07, 0.12, 0.56, 0.30, 0.14,  -0.185, 0.365, -0.055 };
+	const HolsterZone kRigPouch = { "rig's pouch",  1,  0.07,  0.45, 0.12, 0.56, 0.30, 0.14,   0.190, 0.305, -0.050 };
+	bool OnRig(int i) { return DoomVR_ShoulderRig() && (i == 0 || i == 5); }
+	const HolsterZone& ZoneOf(int i) { return !OnRig(i) ? kHolsterZones[i] : i == 0 ? kRigGun : kRigPouch; }
+	double LiftOf(int i) { return OnRig(i) ? 0.0 : std::clamp(double(vr_phys_holster_lift), 0.0, 0.20); }
+	bool OtherHandAtGunFront();	// below, with the two-handed hold
+	constexpr int kHolsterLogMax = 150;	// grips logged, so the places can be fitted from a log
 	constexpr int kHolsterCount = DOOMVR_HOLSTERS;
 	constexpr double kNeckDown = 0.10, kNeckBack = 0.08;	// the neck from the eyes, in the head's frame
 	constexpr double kBodyDeadZone = 45.0;	// degrees the head turns before the body follows
@@ -1621,7 +1713,7 @@ namespace
 				gHolsterHeld[h] = false;
 			}
 		}
-		const bool can = vr_phys_holsters && r.active && gamestate == GS_LEVEL && menuactive == MENU_Off
+		const bool can = vr_phys_holsters > 0 && r.active && gamestate == GS_LEVEL && menuactive == MENU_Off
 		              && ConsoleState != c_down && ConsoleState != c_falling && DoomVR_PlayerAlive() && !paused;
 		gHolstersValid = can;
 		// Away (a menu, the console, a pause, a new level, death), the hands are
@@ -1633,6 +1725,12 @@ namespace
 			return;
 		}
 
+		static int saidSet = -1;
+		if (saidSet != vr_phys_holsters)
+		{
+			saidSet = vr_phys_holsters;
+			Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: holsters: %s\n", DoomVR_ShoulderRig() ? "the shoulder rig" : "the hip");
+		}
 		const pcvrxr::Pose& head = gSession->Head();
 		double hy, hp, hr;
 		ToYawPitchRoll(head.orientation, hy, hp, hr);
@@ -1652,7 +1750,6 @@ namespace
 		gNeck = { head.position.x + neckOff.x, head.position.y + neckOff.y, head.position.z + neckOff.z };
 		double rx, rz, fx, fz;
 		BodyAxes(rx, rz, fx, fz);
-		const double lift = std::clamp(double(vr_phys_holster_lift), 0.0, 0.20);
 		for (int i = 0; i < kHolsterCount; ++i) gHolsterDist[i] = 1e9;
 
 		for (int h = 0; h < 2; ++h)
@@ -1666,8 +1763,12 @@ namespace
 			if (hand.active)
 				for (int i = 0; i < kHolsterCount; ++i)
 				{
-					const HolsterZone& z = kHolsterZones[i];
+					const HolsterZone& z = ZoneOf(i);
 					if (z.hand != h || !DoomVR_PlaceOpen(i)) continue;
+					// The rig's pouch reaches where a hand on the front of a gun held
+					// close is: that hand has hold of the gun, not the pouch.
+					if (OnRig(i) && i == 5 && gTwoHandGrip) continue;
+					const double lift = LiftOf(i);
 					// 2 cm more for the holster the hand is already in, so an edge does
 					// not flicker, tick and restart the reach time.
 					const double m = i == gHolsterInside[h] ? 0.02 : 0.0;
@@ -1689,19 +1790,21 @@ namespace
 			if (inside >= 0 && inside != gHolsterInside[h]) { DoomVR_Pulse(pulseHand, 0.02f, 0.3f, "holster in reach"); gHolsterEnteredMs[h] = NowMs(); }
 			gHolsterInside[h] = inside;
 			// Every grip on the body, so the zones can be fitted from a log.
-			if (pressed[h] && gHolstersLogged < 40 && down > 0.0)
+			if (pressed[h] && gHolstersLogged < kHolsterLogMax && down > 0.0)
 			{
 				++gHolstersLogged;
 				Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: %s grip %.2f m out, %.2f down, %.2f %s from the neck%s%s\n", h == 0 ? "gun-hand" : "other-hand",
-				       out, down, fabs(behind), behind >= 0 ? "behind" : "ahead", inside >= 0 ? " - in the " : "", inside >= 0 ? kHolsterZones[inside].name : "");
+				       out, down, fabs(behind), behind >= 0 ? "behind" : "ahead", inside >= 0 ? " - in the " : "", inside >= 0 ? ZoneOf(inside).name : "");
 			}
-			if (pressed[h] && inside >= 0 && NowMs() - gHolsterEnteredMs[h] > kHolsterReachMs && gHolstersLogged < 40)
+			if (pressed[h] && inside >= 0 && NowMs() - gHolsterEnteredMs[h] > kHolsterReachMs && gHolstersLogged < kHolsterLogMax)
 			{
 				++gHolstersLogged;
-				Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: grip at the %s, but the hand %s - not a draw\n", kHolsterZones[inside].name,
+				Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: grip at the %s, but the hand %s - not a draw\n", ZoneOf(inside).name,
 				       gHolsterEnteredMs[h] < 0 ? "was already there when play resumed" : "had rested there over 1.5 s");
 			}
-			if (pressed[h] && inside >= 0 && NowMs() - gHolsterEnteredMs[h] <= kHolsterReachMs)
+			// Taking hold of the gun's front wins over the rig's pouch behind it.
+			const bool frontFirst = pressed[h] && inside == 5 && OnRig(5) && OtherHandAtGunFront();
+			if (pressed[h] && !frontFirst && inside >= 0 && NowMs() - gHolsterEnteredMs[h] <= kHolsterReachMs)
 			{
 				gHolsterHeld[h] = true;
 				gHolsterGrabbed[h] = inside;
@@ -1719,6 +1822,7 @@ namespace
 			gBindsChecked = true;
 			VRDefaultBinds();
 			FrameDefaultBinds();
+			JumpOffTheWalkingHand();
 			// The menu never depends on a settings file: a menu button with nothing
 			// on it opens the menu, whatever else the game has bound.
 			for (int k : { int(KEY_VR_MENU), int(KEY_VRF_MENU) })
@@ -1726,16 +1830,17 @@ namespace
 			// What this game was given, for logs and the fresh-install check (tools\fresh-install-check.ps1).
 			Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: VR buttons for this game: menu = %s, A = %s, Frame menu = %s\n", Bindings.GetBinding(KEY_VR_MENU).GetChars(), Bindings.GetBinding(KEY_VR_A).GetChars(), Bindings.GetBinding(KEY_VRF_MENU).GetChars());
 		}
-		// SteamVR on a Steam Frame keeps the View and Menu buttons for itself most of the
-		// time: the press never reaches us and the session drops from FOCUSED to VISIBLE.
-		// Losing the focus during play opens our menu (as the Quest's Meta button pauses a
-		// VR game), so on every headset the menu is one press away and the game waits.
+		// The runtime took the controllers (SteamVR's overlay, the Quest's Meta
+		// button, a Frame keeping its Menu button): the game's own menu opens, as
+		// VR games do. On SteamVR a Quest's menu button opens SteamVR's overlay and
+		// never reaches the game (a Quest 3 player's report); now closing that overlay leaves the player in the game's menu.
+		// Only a real drop from focused counts, never the start of the session.
 		{
 			static bool wasFocused = false;
 			const bool focused = gSession->IsFocused();
-			if (wasFocused && !focused && gamestate == GS_LEVEL && menuactive == MENU_Off)
+			if (wasFocused && !focused && gamestate == GS_LEVEL && menuactive == MENU_Off && ConsoleState == c_up)
 			{
-				Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: the headset took the focus - the menu opened\n");
+				Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: the runtime took the controllers (its own menu): the game's menu opens\n");
 				AddCommandString("menu_main");
 			}
 			wasFocused = focused;
@@ -1922,7 +2027,18 @@ namespace
 
 		// Index players, and anyone on SteamVR whose menu button SteamVR keeps:
 		// the menu is the left stick held in (below), and nothing says so.
-		if (vr_index_menu_card && l.active && gamestate == GS_LEVEL && menuactive == MENU_Off && !paused2D)
+		if ((gPadLayout ? gJumpMovedFrame : gJumpMoved) && r.active && gamestate == GS_LEVEL && menuactive == MENU_Off && !paused2D)
+		{
+			gJumpMoved = gJumpMovedFrame = false;
+			const FString seen = *vr_jump_moved;
+			if (seen.IndexOf("!") < 0)	// one telling is enough, not one in every game
+			{
+				vr_jump_moved = (seen + "!").GetChars();
+				C_MidPrint(nullptr, gPadLayout ? "Jump is now B. Crouch is the right stick, clicked in."
+				                               : "Jump is now B on your right hand, so you can run and jump.\nCrouch is now Y on your left.", false);
+			}
+		}
+		else if (vr_index_menu_card && l.active && gamestate == GS_LEVEL && menuactive == MENU_Off && !paused2D)
 		{
 			const char* prof = gSession->InteractionProfile(pcvrxr::Hand::Left);
 			const char* rt = gSession->RuntimeName();
@@ -2040,7 +2156,9 @@ namespace
 		// OpenXR's stick Y is up-positive; the pad's is down-positive. In photo
 		// mode the stick would move the hidden menu's cursor, so it rests.
 		const bool lstick = l.active && !gPhotoMode;
-		Stick(lstick ? l.thumbstick.x : 0.f, lstick ? -l.thumbstick.y : 0.f, LX, LY, KEY_VR_LSTICK_RIGHT);
+		const bool stickMenu = menuactive != MENU_Off || DoomVR_ModMenuOpen();
+		if (!stickMenu) gMenuWay = 0;
+		Stick(lstick ? l.thumbstick.x : 0.f, lstick ? -l.thumbstick.y : 0.f, LX, LY, KEY_VR_LSTICK_RIGHT, stickMenu);
 		// The right stick is DoomVR's own turning (DoomVR_TurnThisTic), not a
 		// pad stick: UZDoom's turn speed was never meant for a head that also
 		// turns, and its up/down would pitch an aim nobody can see. So the pad
@@ -2262,6 +2380,17 @@ void DoomVR_BeginFrame()
 	if (vr_mode != VR_HEADSET) return;
 	if (!gTried) BringUp();
 	if (!gUp || gFrameBegun) return;
+
+	// No frame cap in the headset. cl_capfps holds the game to 35 pictures a
+	// second and stops the drawing between them: in a headset the frames still
+	// come at the headset's rate, so the hands and gun stayed smooth while the
+	// world moved in 35 steps a second ("weapon smooth, world half framerate",
+	// a Steam Frame player with it on). The headset paces the frames itself.
+	if (cl_capfps)
+	{
+		cl_capfps = false;
+		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: frame cap (cl_capfps) turned off - the headset paces the frames, and with it on the world moved at 35 a second\n");
+	}
 	void DoomVR_SwitchGameTick();	// doomvr_switchgame.cpp: the picker, the game played last
 	DoomVR_SwitchGameTick();
 	extern double gSwitchStartMs;
@@ -2816,7 +2945,7 @@ namespace
 	}
 }
 
-// Physical play's preset (VR Options > Physical Play): 1 every part on, 0
+// Physical play's preset (VR Fine-Tuning > Physical Play): 1 every part on, 0
 // every part back to the buttons. A command, not a saved setting, so the
 // player's own choice of parts is never overwritten when settings load.
 EXTERN_CVAR(Bool, vr_phys_wrist)
@@ -2825,7 +2954,7 @@ CCMD(vr_physical)
 	if (argv.argc() < 2) { Printf("vr_physical 1 (everything physical) or 0 (the buttons only)\n"); return; }
 	const bool on = atoi(argv[1]) != 0;
 	vr_phys_melee = on;
-	vr_phys_holsters = on;
+	vr_phys_holsters = !on ? 0 : vr_phys_holsters > 0 ? *vr_phys_holsters : 1;	// the player's own set stays
 	vr_phys_twohand = on;
 	vr_phys_use = on;
 	vr_phys_wrist = on;
@@ -2859,7 +2988,25 @@ CCMD(vr_debug_twohand)
 	Printf("vr_debug_twohand: %s\n", gDebugTwoHand ? "on" : "off");
 }
 
-namespace { pcvrxr::Vec3 GunGrip(bool physicalLeft, const DoomVR_WeaponTune& t); }	// with the recoil, below
+namespace
+{
+	pcvrxr::Vec3 GunGrip(bool physicalLeft, const DoomVR_WeaponTune& t);	// with the recoil, below
+
+	// The other hand is near enough the held gun's front grip to take hold of it.
+	bool OtherHandAtGunFront()
+	{
+		const pcvrxr::HandState& other = Hand(pcvrxr::Hand::Left);
+		if (!vr_phys_twohand || !gHeldLongGun || !gGripValid || !gLeftValid || !other.active) return false;
+		const pcvrxr::Vec3 g = GunGrip(Leftorium(), gHeldTune);
+		const double smir = Leftorium() ? -1.0 : 1.0;
+		const pcvrxr::Vec3 sp = gHeldHasSupport ? pcvrxr::Vec3{ float(smir * gHeldSupport.point[0]), gHeldSupport.point[1], gHeldSupport.point[2] }
+		                                        : pcvrxr::Vec3{ 0.f, 0.03f, -0.30f };
+		const pcvrxr::Vec3 fw = Rotate(gAimPose.orientation, g.x + sp.x, g.y + sp.y, g.z + sp.z);
+		const double ex = gAimPose.position.x + fw.x - other.grip.position.x, ey = gAimPose.position.y + fw.y - other.grip.position.y,
+		             ez = gAimPose.position.z + fw.z - other.grip.position.z;
+		return sqrt(ex * ex + ey * ey + ez * ez) < kTwoHandCatch;
+	}
+}
 
 void DoomVR_TwoHands()
 {
@@ -3326,12 +3473,19 @@ bool DoomVR_HolsterMarker(int i, float out[16], double& handDist, bool& ready)
 {
 	if (!DoomVR_Active() || !gHolstersValid || i < 0 || i >= kHolsterCount) return false;
 	handDist = gHolsterDist[i];
-	const HolsterZone& z = kHolsterZones[i];
+	const HolsterZone& z = ZoneOf(i);
 	ready = i == gHolsterInside[z.hand] && NowMs() - gHolsterEnteredMs[z.hand] <= kHolsterReachMs;
-	const double lift = std::clamp(double(vr_phys_holster_lift), 0.0, 0.20);
-	const pcvrxr::Vec3 p = BodyPoint(z.spotOut, z.spotDown - lift, z.spotBehind);
+	pcvrxr::Vec3 p = BodyPoint(z.spotOut, z.spotDown - LiftOf(i), z.spotBehind);
 	const pcvrxr::View drawView = EyeViewOf(gDrawingEye);
 	const pcvrxr::Pose& eyePose = drawView.pose;
+	if (OnRig(i))
+	{
+		// Off the leather, toward the head (both eyes the same place), or the
+		// gun and the pouch would hide it.
+		const pcvrxr::Vec3& hp = gSession->Head().position;
+		const double tx = hp.x - p.x, ty = hp.y - p.y, tz = hp.z - p.z, tl = sqrt(tx * tx + ty * ty + tz * tz);
+		if (tl > 0.12) { p.x += float(tx / tl * 0.10); p.y += float(ty / tl * 0.10); p.z += float(tz / tl * 0.10); }
+	}
 	const pcvrxr::Quat& qe = eyePose.orientation;
 	const pcvrxr::Quat qi{ -qe.x, -qe.y, -qe.z, qe.w };
 	const pcvrxr::Vec3 d = Rotate(qi, p.x - eyePose.position.x, p.y - eyePose.position.y, p.z - eyePose.position.z);
@@ -3347,6 +3501,35 @@ bool DoomVR_HolsterMarker(int i, float out[16], double& handDist, bool& ready)
 }
 
 /*
+	The shoulder rig's leather: the body (the neck, turned with the body) in the
+	drawn eye's view space, map units - the space its model is made in, metres,
+	x to the body's right, y up, -z ahead. The Leftorium has its own mirrored
+	model. False when the rig is not worn this frame.
+*/
+bool DoomVR_RigMatrix(float out[16], bool& leftorium)
+{
+	if (!DoomVR_Active() || !gHolstersValid || !DoomVR_ShoulderRig()) return false;
+	leftorium = Leftorium();
+	const pcvrxr::View drawView = EyeViewOf(gDrawingEye);
+	const pcvrxr::Pose& eyePose = drawView.pose;
+	const pcvrxr::Quat& qe = eyePose.orientation;
+	const pcvrxr::Quat qi{ -qe.x, -qe.y, -qe.z, qe.w };
+	const double h = gBodyYaw * 0.5;
+	const pcvrxr::Quat q = QuatMul(qi, pcvrxr::Quat{ 0.f, float(sin(h)), 0.f, float(cos(h)) });
+	const pcvrxr::Vec3 d = Rotate(qi, gNeck.x - eyePose.position.x, gNeck.y - eyePose.position.y, gNeck.z - eyePose.position.z);
+	const pcvrxr::Vec3 cx = Rotate(q, 1, 0, 0), cy = Rotate(q, 0, 1, 0), cz = Rotate(q, 0, 0, 1);
+	const float u = float(vr_hunits_per_meter);
+	const float m[16] = {
+		cx.x * u, cx.y * u, cx.z * u, 0,
+		cy.x * u, cy.y * u, cy.z * u, 0,
+		cz.x * u, cz.y * u, cz.z * u, 0,
+		float(d.x * u), float(d.y * u), float(d.z * u), 1,
+	};
+	memcpy(out, m, sizeof(m));
+	return true;
+}
+
+/*
 	A holstered gun drawn on the body: the next model drawn goes there
 	(DoomVR_HandModelMatrix, at its own size). The hip gun hangs at the belt
 	line barrel down, its top to the front; the long gun is slung on the back,
@@ -3354,6 +3537,33 @@ bool DoomVR_HolsterMarker(int i, float out[16], double& handDist, bool& ready)
 	False (and nothing set) when holsters cannot be used this frame; -1 puts
 	the model back in the hand.
 */
+/*
+	The gun in the rig's holster is seated by its top and its back end, not its
+	middle: the back inside the strap's loop, the top along the leather's rim, a
+	long barrel out at the back as in a real one. That point from the neck (m):
+	out, down, behind - and the width of the leather's pocket, which a wider gun
+	(voxel guns are) is slimmed to, or it would stick through the leather.
+*/
+static constexpr double kRigGunOut = -0.1845, kRigGunDown = 0.283, kRigGunBehind = -0.134;
+static constexpr float kRigPocket = 0.019f;
+static bool gPlacedInRig = false;
+bool DoomVR_RigSeat(float tilt[9], float& pocket)
+{
+	if (!gPlacedModelOn || !gPlacedInRig) return false;
+	// How the model is turned to lie level in the hand (DoomVR_HandModelMatrix).
+	const DoomVR_WeaponTune& t = gDrawingTune;
+	const float mir = Leftorium() ? -1.f : 1.f;
+	auto axisQ = [](double x, double y, double z, double deg) {
+		const double h = deg * 0.5 * kToRad, sn = sin(h);
+		return pcvrxr::Quat{ float(x * sn), float(y * sn), float(z * sn), float(cos(h)) };
+	};
+	const pcvrxr::Quat q = QuatMul(QuatMul(axisQ(1, 0, 0, vr_model_pitch + t.pitch), axisQ(0, 1, 0, -mir * t.yaw)), axisQ(0, 0, -1, mir * t.roll));
+	const pcvrxr::Vec3 c[3] = { Rotate(q, 1, 0, 0), Rotate(q, 0, 1, 0), Rotate(q, 0, 0, 1) };
+	for (int i = 0; i < 3; ++i) { tilt[i * 3] = c[i].x; tilt[i * 3 + 1] = c[i].y; tilt[i * 3 + 2] = c[i].z; }
+	pocket = kRigPocket;
+	return true;
+}
+
 bool DoomVR_SetHolsterModel(int i)
 {
 	if (i < 0 || !DoomVR_Active() || !gHolstersValid || i > 4) { gPlacedModelOn = false; return false; }
@@ -3364,7 +3574,15 @@ bool DoomVR_SetHolsterModel(int i)
 		return pcvrxr::Quat{ float(x * sn), float(y * sn), float(z * sn), float(cos(h)) };
 	};
 	const pcvrxr::Quat body = axisQ(0, 1, 0, gBodyYaw / kToRad);
-	if (i == 0)
+	gPlacedInRig = OnRig(i);
+	if (OnRig(i))
+	{
+		// In the rig's holster under the other arm: level, barrel to the back,
+		// the grip ahead and down, the muzzle a little out as the leather is.
+		gPlacedAt = BodyPoint(kRigGunOut, kRigGunDown, kRigGunBehind);
+		gPlacedQ = QuatMul(body, axisQ(0, 1, 0, 180 - 5 * side));
+	}
+	else if (i == 0)
 	{
 		gPlacedAt = BodyPoint(0.23, 0.62 - lift, 0.02);
 		gPlacedQ = QuatMul(body, axisQ(1, 0, 0, -90));
@@ -3403,10 +3621,10 @@ CCMD(vr_debug_holsters)
 	if (!gHolstersValid) { Printf("vr_debug_holsters: holsters not in use this frame\n"); return; }
 	const pcvrxr::HandState& gunHand = Hand(Leftorium() ? pcvrxr::Hand::Left : pcvrxr::Hand::Right);
 	const pcvrxr::HandState& offHand = Hand(Leftorium() ? pcvrxr::Hand::Right : pcvrxr::Hand::Left);
-	const double lift = std::clamp(double(vr_phys_holster_lift), 0.0, 0.20);
 	for (int i = 0; i < kHolsterCount; ++i)
 	{
-		const HolsterZone& z = kHolsterZones[i];
+		const HolsterZone& z = ZoneOf(i);
+		const double lift = LiftOf(i);
 		const pcvrxr::HandState& r = z.hand == 0 ? gunHand : offHand;
 		const pcvrxr::Vec3 p = BodyPoint(z.spotOut, z.spotDown - lift, z.spotBehind);
 		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: %-8s holster ring at %.3f %.3f %.3f, gun hand at %.3f %.3f %.3f, %s\n", z.name,
@@ -3643,7 +3861,7 @@ bool DoomVR_GameManualShowing()
 class FFont;
 void C_MidPrint(FFont* font, const char* message, bool bold);	// g_statusbar
 
-// VR Options > Game Tome: the book in the other hand.
+// Game Or Die Options > Game Tome: the book in the other hand.
 CCMD(vr_game_manual)
 {
 	TomeSignal* s = gUp ? Tome() : nullptr;
@@ -3849,6 +4067,16 @@ float DoomVR_ComfortVignette(float& innerRadius, float& maxAlpha)
 	innerRadius = strong ? 18.f : 25.f;	// degrees of clear view round straight ahead
 	maxAlpha = strong ? 0.97f : 0.8f;
 	return level;
+}
+
+bool DoomVR_MenuOnXY()
+{
+	if (!DoomVR_Active() || !Leftorium() || gPadLayout) return false;
+	const char* prof = gSession->InteractionProfile(pcvrxr::Hand::Right);
+	if (prof == nullptr) return false;
+	for (const char* xy : { "oculus", "meta", "touch", "pico", "bytedance", "/hp/" })
+		if (strstr(prof, xy) != nullptr) return true;
+	return false;	// (an Index has A and B on both)
 }
 
 void DoomVR_DrawMenuPointer()
@@ -4121,7 +4349,7 @@ CCMD(vr_screenshot)
 }
 
 // Make where the head is now, and the way it faces, the player's position
-// and forward. In the VR Options menu.
+// and forward. In Game Or Die Options > VR.
 CCMD(vr_recenter)
 {
 	if (!gUp) { Printf("vr_recenter: no headset session\n"); return; }
@@ -4535,6 +4763,7 @@ bool DoomVR_OnePass() { return false; }
 int DoomVR_DrawingEye() { return 0; }
 bool DoomVR_RoomPending(double&, double&) { return false; }
 bool DoomVR_RealCrouch() { return false; }
+bool DoomVR_MenuOnXY() { return false; }
 void DoomVR_DrawMenuPointer() {}
 float DoomVR_ComfortVignette(float&, float&) { return 0; }
 void DoomVR_RoomCarry(double, double) {}
@@ -4577,6 +4806,8 @@ bool DoomVR_HandPose(int, double&, double&, double&, double&, double&, double&) 
 bool DoomVR_HandsMatrix(int, float[16], DoomVR_HandInput&, int, const DoomVR_WeaponTune*, const float*, const DoomVR_Support*, const DoomVR_GripHold*, const DoomVR_WeaponTune*) { return false; }
 bool DoomVR_HolsterMarker(int, float[16], double&, bool&) { return false; }
 bool DoomVR_SetHolsterModel(int) { return false; }
+bool DoomVR_RigMatrix(float[16], bool&) { return false; }
+bool DoomVR_RigSeat(float[9], float&) { return false; }
 void DoomVR_WeaponKick(bool) {}
 bool DoomVR_SwingAttack(int) { return false; }
 double DoomVR_SwingPower(double& speed) { speed = 0; return 1.0; }

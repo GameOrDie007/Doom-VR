@@ -231,6 +231,19 @@ class DoomVRGameSelectMenu : OptionMenu
 		Screen.Clear(cx, cy + ch - edge, cx + cw, cy + ch, 0xFF03C1CB);
 	}
 
+	// The list goes on: said on the card itself, at its bottom right, beside the
+	// rows. The engine's own arrow is in the screen's far corner.
+	void DrawMore()
+	{
+		static const String LINES[] = { "▼ More below", "Last: Build your", "own game, and", "Modern or Classic" };
+		int n = mDesc.mMenuName == "DoomVRSwitchGame" ? 4 : 1;
+		double sw = Screen.GetWidth(), sh = Screen.GetHeight();
+		double scale = sh * NOTE_TEXT / NewSmallFont.GetHeight(), step = sh * NOTE_TEXT;
+		double x = sw * (0.5 + CARD_WIDTH * 0.5) - sh * 0.012, y = sh * 0.982 - step * n;
+		for (int i = 0; i < n; i++)
+			Screen.DrawText(NewSmallFont, i == 0 ? Font.CR_GOLD : Font.CR_WHITE, x - NewSmallFont.StringWidth(LINES[i]) * scale, y + step * i, LINES[i], DTA_ScaleX, scale, DTA_ScaleY, scale);
+	}
+
 	override void Drawer()
 	{
 		DrawBackdrop();
@@ -249,5 +262,6 @@ class DoomVRGameSelectMenu : OptionMenu
 			Screen.DrawTexture(tex, false, x, y, DTA_DestWidthF, w, DTA_DestHeightF, h);
 		}
 		DrawGameNote(x - b, y + h + b * 2, w + b * 2);
+		if (CanScrollDown) DrawMore();
 	}
 }

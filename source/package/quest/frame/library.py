@@ -16,7 +16,8 @@ back.
 """
 import argparse, glob, os, re, shutil, struct, sys, time
 
-ART = (('cover.jpg', '%dp.jpg'), ('wide.jpg', '%d.jpg'), ('hero.jpg', '%d_hero.jpg'), ('logo.png', '%d_logo.png'))
+ART = (('cover.jpg', '%dp.jpg'), ('wide.jpg', '%d.jpg'), ('hero.jpg', '%d_hero.jpg'), ('logo.png', '%d_logo.png'),
+       ('logo-position.json', '%d.json'))   # where Steam puts the logo (the art kit's file)
 stamp = time.strftime('%Y%m%d-%H%M%S')
 
 

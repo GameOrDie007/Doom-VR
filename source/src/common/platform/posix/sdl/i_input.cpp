@@ -26,6 +26,7 @@
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "basics.h"
 #include "c_buttons.h"
@@ -583,6 +584,37 @@ void MessagePump (const SDL_Event &sev)
 				event.data1 = toupper(event.data1);
 				D_PostEvent (&event);
 			}
+#ifdef __ANDROID__
+			// DoomVR: on Android SDL sends typed text only while its text input
+			// is started (which would also raise the on-screen keyboard), so a
+			// paired keyboard reached the console as keys with no letters
+			// (Steam Frame). Make the letter from the key here.
+			if (sev.type == SDL_KEYDOWN && !SDL_IsTextInputActive())
+			{
+				int ch = sev.key.keysym.sym;
+				const bool shift = (SDL_GetModState() & KMOD_SHIFT) != 0;
+				const bool caps = (SDL_GetModState() & KMOD_CAPS) != 0;
+				if (ch >= 32 && ch < 127)
+				{
+					if (ch >= 'a' && ch <= 'z')
+					{
+						if (shift != caps) ch -= 32;
+					}
+					else if (shift)
+					{
+						static const char from[] = "`1234567890-=[]\\;',./";
+						static const char to[]   = "~!@#$%^&*()_+{}|:\"<>?";
+						if (const char *p = strchr(from, ch)) ch = to[p - from];
+					}
+					event_t chev = { 0,0,0,0,0,0,0 };
+					chev.type = EV_GUI_Event;
+					chev.subtype = EV_GUI_Char;
+					chev.data1 = (int16_t)ch;
+					chev.data2 = !!(SDL_GetModState() & KMOD_ALT);
+					D_PostEvent (&chev);
+				}
+			}
+#endif
 		}
 		break;
 

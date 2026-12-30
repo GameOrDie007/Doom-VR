@@ -1954,6 +1954,12 @@ static bool DoomVR_DrawnGunStart(AActor* mo, DAngle drawnYaw, const DVector3& dr
 
 EXTERN_CVAR(Bool, vr_crosshair)
 
+// DoomVR: the name of this game's own part of the settings file.
+const char* DoomVR_GameConfigName()
+{
+	return gameinfo.ConfigName.GetChars();
+}
+
 // DoomVR: a game with an inventory (Heretic, Hexen, Strife and games built on
 // them) takes the Steam Frame layout of the official Heretic + Hexen release;
 // every other game the Doom + Doom II one (doomvr_headset.cpp).

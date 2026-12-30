@@ -372,7 +372,7 @@ function Frame-CopyOurs([string] $apk, [string] $artDir) {
     Ssh ('mkdir -p "' + $FrameDir + '" "' + $FrameFiles + '"') 30 | Out-Null
     $ours = @(@{ Local = $apk; Name = $FrameApkName })
     foreach ($f in @('library.py', 'library.sh')) { $ours += @{ Local = (Join-Path $FrameKit $f); Name = $f } }
-    foreach ($f in @('cover.jpg', 'wide.jpg', 'hero.jpg', 'logo.png', 'icon.png')) {
+    foreach ($f in @('cover.jpg', 'wide.jpg', 'hero.jpg', 'logo.png', 'logo-position.json', 'icon.png')) {
         $p = Join-Path $artDir $f
         if (Test-Path -LiteralPath $p) { $ours += @{ Local = $p; Name = $f } }
     }

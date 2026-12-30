@@ -183,6 +183,7 @@ static void BuildSaveChoices()
 			const FString iwad = arc.GetString("Game WAD");
 			if (engine.CompareNoCase(GAMESIG) != 0 || version > SAVEVER || version < MINSAVEVER) continue;
 			if (iwad.CompareNoCase(fileSystem.GetResourceFileName(fileSystem.GetIwadNum())) != 0) continue;
+			if (!DoomVR_SaveIsThisGames(arc.GetString("DoomVR Game"))) continue;
 			if (!G_CheckSaveGameWads(arc, false)) continue;
 			const FString title = arc.GetString("Title");
 			const FString when = arc.GetString("Creation Time");

@@ -742,6 +742,31 @@ int FIWadManager::IdentifyVersion (std::vector<FileSys::ResourceName>&wadfiles, 
 						}
 					}
 				}
+				// DoomVR: then the one beside it. Setup puts Hexen and Deathkings
+				// side by side in wads, which is none of the folders searched above,
+				// so Deathkings only started where a store's own Hexen turned up too
+				// (report 7QNKWW: no standalone headset ever has one).
+				// Every file, not "*.wad": Android minds the case, and the file is HEXEN.WAD.
+				if (mFoundWads[i].mRequiredPath.IsEmpty())
+				{
+					const FString folder = ExtractFilePath(mFoundWads[i].mFullPath.GetChars());
+					FileSys::FileList beside;
+					if (folder.IsNotEmpty() && FileSys::ScanDirectory(beside, folder.GetChars(), "*", true))
+					{
+						for (auto& entry : beside)
+						{
+							if (entry.isDirectory || !FileReadable(entry.FilePath.c_str())) continue;
+							bool known = false;
+							for (auto& name : mIWadNames) if (!name.CompareNoCase(entry.FileName.c_str())) { known = true; break; }
+							if (!known || !mFoundWads[i].mFullPath.CompareNoCase(entry.FilePath.c_str())) continue;
+							const int which = ScanIWAD(entry.FilePath.c_str());
+							if (which < 0 || wadinfo.Required.Compare(mIWadInfos[which].Name)) continue;
+							mFoundWads[i].mRequiredPath = entry.FilePath.c_str();
+							Printf("DoomVR: %s goes with %s, from the same folder\n", wadinfo.Name.GetChars(), entry.FilePath.c_str());
+							break;
+						}
+					}
+				}
 				// The required dependency was not found. Skip this IWAD.
 				if (mFoundWads[i].mRequiredPath.IsEmpty()) mFoundWads[i].mInfoIndex = -1;
 			}

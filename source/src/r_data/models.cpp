@@ -507,6 +507,9 @@ void DoomVR_RenderWheelModel(FModelRenderer *renderer, AActor *weapon, FSpriteMo
 	// Its extent in the hand's space: the box's corners through the chain.
 	FVector3 lo, hi;
 	bool measured = false;
+	float level[9], pocket = 0.f;
+	const bool seated = DoomVR_RigSeat(level, pocket);	// in the shoulder rig's holster
+	FVector3 llo(1e9f, 1e9f, 1e9f), lhi(-1e9f, -1e9f, -1e9f);	// its extent lying level, for that
 	for (unsigned i = 0; i < smf->modelIDs.Size() && i < smf->modelsAmount; i++)
 	{
 		const int id = smf->modelIDs[i];
@@ -521,6 +524,12 @@ void DoomVR_RenderWheelModel(FModelRenderer *renderer, AActor *weapon, FSpriteMo
 			if (!measured) { lo = hi = q; measured = true; }
 			lo = FVector3(min(lo.X, q.X), min(lo.Y, q.Y), min(lo.Z, q.Z));
 			hi = FVector3(max(hi.X, q.X), max(hi.Y, q.Y), max(hi.Z, q.Z));
+			if (seated)
+			{
+				const FVector3 v(level[0] * q.X + level[3] * q.Y + level[6] * q.Z, level[1] * q.X + level[4] * q.Y + level[7] * q.Z, level[2] * q.X + level[5] * q.Y + level[8] * q.Z);
+				llo = FVector3(min(llo.X, v.X), min(llo.Y, v.Y), min(llo.Z, v.Z));
+				lhi = FVector3(max(lhi.X, v.X), max(lhi.Y, v.Y), max(lhi.Z, v.Z));
+			}
 		}
 	}
 	if (measured)
@@ -531,8 +540,18 @@ void DoomVR_RenderWheelModel(FModelRenderer *renderer, AActor *weapon, FSpriteMo
 		const float longest = max(size.X, max(size.Y, size.Z)) * s / float(vr_hunits_per_meter);	// metres
 		const float want = DoomVR_WheelModelLength();	// 0: at its own size (a gun in a holster)
 		const float f = longest > 1e-4f && want > 0.f ? want / longest : 1.f;
-		const FVector3 mid = (lo + hi) * 0.5f;
-		objectToWorldMatrix.scale(f, f, f);
+		FVector3 mid = (lo + hi) * 0.5f;
+		float across = f;
+		if (seated)
+		{
+			// Seated by its top and its back end (z is back), and no wider than
+			// the pocket.
+			const FVector3 at((llo.X + lhi.X) * 0.5f, lhi.Y, lhi.Z);
+			mid = FVector3(level[0] * at.X + level[1] * at.Y + level[2] * at.Z, level[3] * at.X + level[4] * at.Y + level[5] * at.Z, level[6] * at.X + level[7] * at.Y + level[8] * at.Z);
+			const float wide = size.X * s / float(vr_hunits_per_meter);
+			if (wide > pocket) across = f * max(pocket / wide, 0.45f);
+		}
+		objectToWorldMatrix.scale(across, f, f);
 		objectToWorldMatrix.translate(-mid.X, -mid.Y, -mid.Z);
 	}
 	else

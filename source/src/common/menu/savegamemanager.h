@@ -89,3 +89,6 @@ public:
 extern FString SavegameFolder;	// specifies a subdirectory for the current IWAD.
 FString G_GetSavegamesFolder();
 FString G_BuildSaveName(const char* prefix);
+// DoomVR: saves by game, not by file name (doomvr_switchgame.cpp).
+bool DoomVR_SaveIsThisGames(const FString& game);
+FString DoomVR_SlotName(const char* kind, int slot);

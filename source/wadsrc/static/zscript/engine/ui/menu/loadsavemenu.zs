@@ -544,7 +544,8 @@ class SaveMenu : LoadSaveMenu
 
 		if (mkey == MKEY_Enter)
 		{
-			String SavegameString = (Selected != 0)? manager.GetSavegame(Selected).SaveTitle : "";
+			// DoomVR: a new save starts out named after its level.
+			String SavegameString = (Selected != 0)? manager.GetSavegame(Selected).SaveTitle : String.Format("%s - %s", level.MapName, level.LevelName);
 			mInput = TextEnterMenu.OpenTextEnter(self, Menu.OptionFont(), SavegameString, -1, fromcontroller);
 			mInput.ActivateMenu();
 			mEntering = true;

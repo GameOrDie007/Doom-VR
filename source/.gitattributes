@@ -30,5 +30,6 @@ language.*	text
 # Batch files run by cmd.exe keep Windows line endings.
 *.bat text eol=crlf
 *.gdh		binary
+*.gdm		binary
 *.tga		binary
 *.exe		binary

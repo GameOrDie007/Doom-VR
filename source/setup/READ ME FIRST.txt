@@ -61,18 +61,21 @@ FAQ
     Which headsets? Any PC VR headset with an OpenXR runtime: Virtual
         Desktop, Steam Link, Quest Link or Air Link, Index, Vive, Windows
         Mixed Reality, and the Steam Frame through SteamVR.
-    Standalone on a Quest 3 or the Steam Frame? Not yet.
-    Multiplayer? Single player for now.
+    Standalone on a Quest 3 or the Steam Frame? Yes. Install this PC version
+        first, then pick your headset in the Game Or Die Installer (or use
+        the Quest download). Your games go over from this PC.
+    Multiplayer? Co-op: Multiplayer on the main menu, then Host a Game or
+        Join a Game. Over the internet the host opens port 5029 (UDP).
     Are my saves safe? Yes, and updating keeps them (see UPDATING).
     What PC do I need? One that runs PC VR well. On a weaker PC, set Weapon
-        detail to Standard (VR Options > Hands and Weapons) and play with the
-        Classic style instead of Modern VR.
+        detail to Standard (Game Or Die Options > Graphics) and play with
+        the Classic style instead of Modern VR.
     Brutal Doom, Project Brutality, Beautiful Doom, Voxel Doom, DOOM CE?
         Yes: Setup fetches them and Switch Game has them, our 3D guns
         included. A mod with its own weapon art shows that art.
-    Left-handed? Seated? Yes: VR Options > Hands and Weapons > Leftorium
-        (left-handed), and recenter seated; Physical Play > Seated reach
-        lifts the holsters.
+    Left-handed? Yes: Game Or Die Options > Hands and Weapons > Left-handed.
+    Seated? Yes: recenter seated. "Seated reach" lifts the holsters (Game Or
+        Die Options > VR > Fine-tuning > Your Body and Physical Play).
     It started on the monitor, not in the headset: start your VR runtime
         first, then Doom VR. Still flat, or something broke? See IF
         SOMETHING GOES WRONG below.
@@ -100,16 +103,19 @@ CONTROLS
     Right trigger ..... fire (where your hand points; the red dot shows where
                         the shot will land); clicks in menus
     Left trigger ...... alt-fire, or the weapon in your left hand (VR mods)
-    A ................. use / doors                         B ... crouch
-    X ................. reload                              Y ... jump
+    A ................. use / doors                         B ... jump
+    X ................. reload                              Y ... crouch
+                        (buttons you changed yourself stay as you set them)
     Grips ............. tap: previous / next weapon
     Right stick, held in  weapon wheel: your guns around your hand, the game
                         slowed; move your hand to one and let go
     Both grips held ... recenter (in menus too: it puts the menu back in
                         front of you)
-    Both palms up ..... hands together, palms up as if holding a book, for a
-                        second: the Game Tome, the game's manual as a book
-                        (also in VR Options); B, Y or Menu closes it
+    Both palms up ..... hands together, palms up as if holding a book, and
+                        look at them for a second: the Game Tome, the game's
+                        manual as a book (also in Game Or Die Options > Game
+                        Tome, where this can be turned off); B, Y or Menu
+                        closes it
     Left menu button .. menu
     In any menu, HOLD the right grip and point your right controller at the
     screen - a dot shows where - and pull the trigger to click. Let go and the
@@ -118,51 +124,59 @@ CONTROLS
     the frozen world; any other button brings the menu back.
     To quit: menu, Quit Game, A, A.
 
-VR OPTIONS (first in Options)
-    Recenter, Switch Game, Build Your Own Game and the style, then:
-    Turning and Moving ... snap or smooth turning, walking direction and
-                           speed, head bob, comfort vignette (off to start)
-    Your Body and Room ... eye height; walk around your room; crouch for
-                           real; fade to black when your head is in a wall
-    Hands and Weapons .... THE LEFTORIUM (left-handed: the gun in your left
-                           hand, the left trigger fires; you still walk with
-                           the left stick - "Swap sticks" swaps them); weapon
-                           size; tune the weapon in your hand; red dot on or
-                           off, its size and opacity; vibration and its
-                           strength; your own hands (holding each gun);
-                           weapon detail, Standard or Fine (from the next
-                           game)
-    Physical Play ........ play with your body - see PHYSICAL PLAY below
-    HUD and Menu Screen .. HUD and menu screen size and distance; pointing at
-                           menus; the steady desktop view
+GAME OR DIE OPTIONS (on the main menu)
+    Up and down pick a page, right goes into it, B goes back.
+    VR ................... recenter; smooth or snap turning; walking direction
+                           and speed; eye height; comfort vignette (off to
+                           start); Fine-tuning
+    Hands and Weapons .... holsters (hip or shoulder rig); LEFT-HANDED, the
+                           Leftorium: the gun in your left hand, the left
+                           trigger fires; your own hands; two hands on long
+                           guns; swing to strike; the red dot; health and
+                           ammo on your wrist
+    Graphics ............. HUD style and size, menu size, weapon detail
+    Controls ............. what every button does and how to change it,
+                           vibration, swap sticks, pointing at menus
+    Sound ................ volume, effects, music
+    Game Tome ............ open the book; both palms up opens it, on or off
+    Game ................. cheats, the steady desktop view
+    FINE-TUNING, the last row on the VR page, has the small settings:
+    room-scale, crouching for real, head bob, the fade when your head is in
+    a wall, how shots leave the gun, the weapon tuner, the weapon wheel,
+    where the HUD hangs.
     Seated or standing, recenter the way you will play: wherever your eyes
     are then becomes Doom's eye height.
 
-PHYSICAL PLAY (VR Options > Physical Play; each part on or off, or all at
-once with "Physical" and "Simple"). The buttons always keep working.
-    Holsters ......... two, on your gun hand's side: the last one-handed
+PHYSICAL PLAY (Game Or Die Options > Hands and Weapons). The buttons always
+keep working. All of it on or off at once: VR > Fine-tuning > Your Body and
+Physical Play.
+    Holsters: Hip .... two, on your gun hand's side: the last one-handed
                        gun you used is on your hip, the last two-handed gun
                        on top of your shoulder. Reach there and squeeze grip
                        to draw it; squeeze there again to put it back. Both
                        guns are drawn on you; a buzz, a ring and the gun's
                        name show a holster in reach. Every other weapon is
-                       in the weapon wheel. Seated, "Seated reach" lifts them.
+                       in the weapon wheel.
+    Holsters: Shoulder rig
+                       the one-handed gun hangs in a leather rig under your
+                       other arm instead of on your hip. In mods with a
+                       reload, reach your free hand to the pouch under your
+                       gun arm and squeeze grip to reload.
     Swing to strike .. fists, chainsaw, staffs, every melee weapon
     Two hands ........ long guns: hold the other hand's grip on the gun's
-                       front and aim from hand to hand; "Two-handed aim:
-                       Gun stock" aims from your face through the gun hand,
-                       as along a rifle's stock, with the gun raised
-                       (while you hold a long gun, that grip held never
-                       changes weapon; a quick tap still does)
+                       front and aim from hand to hand; "Gun stock" aims
+                       from your face through the gun hand, as along a
+                       rifle's stock, with the gun raised (while you hold a
+                       long gun, that grip held never changes weapon; a
+                       quick tap still does)
     Press by hand .... push switches and doors with either hand
     Items at mouth ... Heretic, Hexen, Strife: the other hand to your mouth,
                        grip, and the selected item is used
-    Wrist ............ health, armor and the face on the end of the other
-                       wrist, ammo on the gun hand's (or a watch on the
-                       back of the wrist: VR Options)
+    Wrist ............ health, armor and ammo on your wrists: on the ends of
+                       them, as a watch, or both
 
 STEAM FRAME (and any SteamVR headset)
-    Start SteamVR first, then DoomVR.bat on the PC (or from SteamVR's
+    Start SteamVR first, then the Doom VR shortcut on the PC (or from SteamVR's
     desktop view in the headset). While SteamVR is running, Doom VR uses it
     for that game, whatever Windows' VR setting says, and changes nothing
     on your PC. Started from the Frame's own library, it plays flat.
@@ -170,13 +184,13 @@ STEAM FRAME (and any SteamVR headset)
     with the motion controllers aiming and the triggers firing as usual:
                      Doom games             Heretic, Hexen, Strife
       A              use                    jump
-      B              crouch                 run
+      B              jump                   run
       X              reload                 use
       Y              automap                automap
       LB / RB        previous / next weapon, in both
       D-pad          weapons 2 to 5         fly up and down, pick an item
       Left stick     run (click)            crouch (click)
-      Right stick    zoom (click)           use the item (click)
+      Right stick    crouch (click)         use the item (click)
       View / Menu    scores / menu, in both
     On the automap the D-pad pans and LB / RB zoom. Hold both grips to
     recenter. Each is a key you can rebind (VRF_A, VRF_DPadUp...).
@@ -184,8 +198,8 @@ STEAM FRAME (and any SteamVR headset)
 STREAMING AND RECORDING
     The monitor shows the observer view: steady, following your turns but
     not every small head movement, with the horizon kept level, and with the
-    menus, messages and status bar over it as you see them. HUD and Menu
-    Screen > Steady desktop view turns the steadying off.
+    menus, messages and status bar over it as you see them. Game Or Die
+    Options > Game > Steady desktop view turns the steadying off.
 
 KNOWN ISSUES
     - Room-scale and crouching for real work in single player only.

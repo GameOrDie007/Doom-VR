@@ -382,6 +382,8 @@ bool OkForLocalization(FTextureID texnum, const char* substitute);
 
 // PRIVATE FUNCTION PROTOTYPES ---------------------------------------------
 
+void DoomVR_DeckTick();
+
 void D_DoomLoop ();
 void DoomVR_ForgetGameAtRestart();	// DoomVR: the VR side's caches, after the old game's last frame
 void DoomVR_ReloadUserShaders();	// gl_framebuffer.cpp: a switched game's own material shaders
@@ -1538,6 +1540,7 @@ void D_DoomLoop ()
 			D_ProcessEvents();
 			D_Display ();
 			S_UpdateMusic();
+			DoomVR_DeckTick(); // the Game Or Die Deck (Stream Deck) link: doomvr_deck.cpp
 #endif
 
 			if (gameloop_abort)

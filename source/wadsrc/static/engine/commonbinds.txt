@@ -84,9 +84,9 @@ paddle_4 "slot 5"
 // DoomVR: VR controllers - their own keys, the same jobs as a pad's buttons
 // (keep in step with DoomVR_VRDefaultBinds in doomvr_headset.cpp)
 vr_a +use
-vr_b crouch
+vr_b +jump
 vr_x +reload
-vr_y +jump
+vr_y crouch
 vr_rtrigger +attack
 vr_ltrigger +altattack
 vr_lgrip weapprev

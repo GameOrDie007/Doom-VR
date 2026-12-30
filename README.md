@@ -15,8 +15,8 @@ built on [UZDoom](https://github.com/UZDoom/UZDoom) 5.0.1.
 3. Start your VR runtime (Virtual Desktop, SteamVR or Quest Link) and press **PRESS START**, or use
    the **Doom VR** shortcut on your desktop. The game picker opens on Doom; pick any game.
 
-**Installing by hand:** download `Doom-VR-1.3.10-PCVR.zip` from
-[release 1.3.10](https://github.com/GameOrDie007/Doom-VR/releases/tag/v1.3.10), extract it anywhere and run **Setup.bat** in the extracted folder. Own a game somewhere Setup doesn't look? Drop its folder
+**Installing by hand:** download `Doom-VR-1.4-PCVR.zip` from
+[release 1.4](https://github.com/GameOrDie007/Doom-VR/releases/tag/v1.4), extract it anywhere and run **Setup.bat** in the extracted folder. Own a game somewhere Setup doesn't look? Drop its folder
 onto Setup.bat.
 
 You need Windows 10 or 11 (64-bit), a PC VR headset with an OpenXR runtime, a graphics card that
@@ -29,13 +29,12 @@ notes.** Run the new version's Setup.bat, or update in the installer.
 **Tested on:** Meta Quest 3 over Virtual Desktop, on an RTX 3080 Ti and an RTX 5080, at 90 frames a
 second; the Steam Frame through SteamVR. Valve Index, Vive and Windows Mixed Reality controllers are
 supported but not yet tested by us. Standalone: Meta Quest 3 at 90 Hz (Doom at 76 to 84 frames a
-second, Brutal Doom 64 at about 80); the Steam Frame standalone build is the same app and has not yet
-been played on a Frame by us.
+second, Brutal Doom 64 at about 80); the Steam Frame at 90 Hz, with the same app.
 
 ## Standalone on Meta Quest 3
 
 Doom VR also runs on the Quest 3 by itself, with no PC while you play: the same games and mods, the
-3D guns in our hands, the Game Tome, Switch Game and VR Options. Your games, mods, settings and hand
+3D guns in our hands, the Game Tome, Switch Game and Game Or Die Options. Your games, mods, settings and hand
 fits come from your PC's Doom VR install, so install the PC version first.
 
 1. In the installer, pick **QUEST 3** at the top of the Doom VR card.
@@ -43,7 +42,7 @@ fits come from your PC's Doom VR install, so install the PC version first.
    time, put the headset on and choose Allow.
 3. On the headset: Library, Unknown Sources, **Doom VR**.
 
-By hand: download `Doom-VR-1.3.10-Quest.zip` from [Releases](../../releases), unzip it on your PC and
+By hand: download `Doom-VR-1.4-Quest.zip` from [Releases](../../releases), unzip it on your PC and
 double-click **Setup.bat**. The headset needs Developer mode, turned on once in the Meta Horizon
 phone app; the download's README walks through it. Run the installer or Setup again after an
 update: it copies only what changed and keeps your saved games and settings.
@@ -94,14 +93,15 @@ The same download runs on a Valve Steam Frame with no PC, in the Frame's own lib
 - **Co-op in VR.** Multiplayer on the main menu: host a game for up to 8 players or join a
   friend's by address, and carry on from a co-op save. Everyone plays the same game and mods.
   Over the internet the host opens port 5029 (UDP).
-- **Physical play.** Two holsters on your body (your pistol on the hip, your long gun on the
-  shoulder), swing to strike with fists and melee weapons, two hands on long guns, push switches
+- **Physical play.** Two holsters on your body: your long gun on the shoulder, and your pistol on
+  the hip or in a leather shoulder rig under your other arm. Swing to strike with fists and melee weapons, two hands on long guns, push switches
   and doors by hand, use items at your mouth, and health, armor and ammo on your wrist.
 - **The Game Tome.** The game's manual as a book in your hand: both palms up for a second opens it.
   Write notes in it with the pen or the PC keyboard.
 - **Room-scale and crouching for real**, a weapon wheel, the red dot, controller vibration, photo
-  mode, left-handed play, a steady observer view on the monitor for streaming, and VR Options in
-  short pages.
+  mode, left-handed play, and a steady observer view on the monitor for streaming.
+- **Game Or Die Options.** On the main menu: seven short pages with everything about playing in VR,
+  from turning and holsters to what each button does. The small settings are in VR Fine-Tuning.
 - **Brutal Doom (on Doom and on Doom II), Brutal Doom 64, Project Brutality, MeatGrinder,
   Beautiful Doom, DOOM CE, MyHouse** and more, set up for you.
 
@@ -123,14 +123,18 @@ The same download runs on a Valve Steam Frame with no PC, in the Frame's own lib
   own WAD (DOOM.WAD, DOOM2.WAD, HERETIC.WAD...) in `My WADs` or the `wads` folder, on the PC or
   straight onto the headset, and Doom VR adds it to the game picker by itself. Running Setup on the PC
   with the WAD in its `wads` folder also makes that game's hands and 3D guns.
-- **Cheats?** VR Options, Cheats (since 1.3.8): god mode, give everything, walk through walls, fly,
+- **Cheats?** Game Or Die Options, Game, Cheats: god mode, give everything, walk through walls, fly,
   the whole automap and more, from the headset with no keyboard. Single player, not on Nightmare.
 - **Multiplayer?** Co-op, since 1.3.0: Multiplayer on the main menu, Host a Game or Join a Game.
 - **Are my saves safe?** Yes, and updating keeps them.
 - **What PC do I need?** One that runs PC VR well. On a weaker PC, set Weapon detail to Standard
   and play the Classic style.
-- **Left-handed? Seated?** Yes: the Leftorium (left-handed) in VR Options, and Seated reach for
-  the holsters.
+- **Left-handed? Seated?** Yes: Left-handed (the Leftorium) in Game Or Die Options, Hands and
+  Weapons. Seated, recenter the way you sit; Seated reach (Game Or Die Options, VR, Fine-tuning)
+  lifts the holsters.
+- **How do I jump?** B on the right hand; crouch is Y on the left. On the Steam Frame, B and a click
+  of the right stick (in Heretic, Hexen and Strife: A, and a click of the left stick). Buttons you
+  changed yourself stay as you set them.
 - **No menu button?** Index controllers have none, and on SteamVR a Quest's menu button opens SteamVR's own menu. Stand still
   and hold the left stick in for a second: it opens the menu.
 - **It started on the monitor, not in the headset.** Start your VR runtime first, then Doom VR.
@@ -177,7 +181,7 @@ The headset app (Quest 3 and Steam Frame) builds from the same tree with the And
 ## License
 
 Doom VR's program is GPL-3.0-or-later, like UZDoom, and so is pcvr-xr. Game Or Die's own work
-that ships with it - the Game Tome, Game Or Die Hands and the 3D gun packs, the covers, splash and
-backdrop, and the Setup scripts - is all rights reserved: it may be redistributed only as part of
+that ships with it - the Game Tome, Game Or Die Hands and the 3D gun packs, the shoulder rig, the
+covers, splash and backdrop, and the Setup scripts - is all rights reserved: it may be redistributed only as part of
 Doom VR, unchanged. The Game Or Die name and logo are not licensed for any other use. Third-party
 licenses ship in the release's `licenses` folder and `licenses.zip`.

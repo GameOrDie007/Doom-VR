@@ -32,6 +32,8 @@
 
 EXTERN_CVAR(Int, gl_texture_filter)
 CVAR(Bool, vr_texture_filter_repaired, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
+EXTERN_CVAR(Bool, quicksaverotation)
+CVAR(Bool, vr_quicksave_repaired, false, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
 
 
 void D_GrabCVarDefaults()
@@ -181,5 +183,14 @@ void D_GrabCVarDefaults()
 			gl_texture_filter = 6;
 			Printf("DoomVR: texture filter put back to 6 (a DOOM CE game had left it at 0, which shimmers)\n");
 		}
+	}
+
+	// DoomVR: once per settings file, quicksaves rotate (the new default);
+	// older settings files saved the old single slot. A player who turns
+	// rotation off afterwards keeps it off.
+	if (!vr_quicksave_repaired)
+	{
+		vr_quicksave_repaired = true;
+		quicksaverotation = true;
 	}
 }

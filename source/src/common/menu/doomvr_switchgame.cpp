@@ -132,6 +132,38 @@ static bool LauncherExists(const std::string& name)
 	return !name.empty() && FileExists(LaunchersDir() + name.c_str() + ".bat");
 }
 
+/*
+	Saves by game. The engine keeps them by the kind of game and the IWAD's
+	file name, so two versions of one game (Heretic and Heretic (2025), Doom II
+	and Doom II (2024)) shared a list, and the other version's saves did not
+	load. A save now carries the game's own name ("DoomVR Game", g_game.cpp)
+	and only that game lists it. One with no name (saved before this), or whose
+	game is no longer here (renamed, built again under another name), still
+	shows: a save must never look lost.
+*/
+bool DoomVR_SaveIsThisGames(const FString& game)
+{
+	if (game.IsEmpty() || strlen(*vr_current_game) == 0 || game.CompareNoCase(*vr_current_game) == 0) return true;
+	if (LauncherExists(game.GetChars())) return false;
+	// The player's own (My WADs) have no launcher: looked up once a game.
+	static FString askedIn;
+	static std::vector<DoomVRMyWad> mine;
+	if (askedIn.Compare(*vr_current_game) != 0) { mine = DoomVR_MyWads(); askedIn = *vr_current_game; }
+	for (auto& w : mine) if (game.CompareNoCase(w.label.c_str()) == 0) return false;
+	return true;
+}
+
+// The rotating autosaves and quicksaves, one set a game: by number alone, the
+// other version's were written over.
+FString DoomVR_SlotName(const char* kind, int slot)
+{
+	FString name = FStringf("%s%02d", kind, slot);
+	if (strlen(*vr_current_game) > 0) name << ' ' << *vr_current_game;
+	// A dot would pass for the file's extension, and the save would never list.
+	name.ReplaceChars("./\\:*?\"<>|", '_');
+	return name;
+}
+
 // Its maps - "doom1" (ExMy), "doom2" (MAPxx), "" (none) or "iwad" - and what
 // it brings of its own (DoomVRMyWad::tags), from its directory alone.
 static std::string MyWadScan(const std::string& path, std::vector<std::string>& tags, std::vector<std::string>* unpack = nullptr)
@@ -522,50 +554,53 @@ static std::vector<std::string> FindLaunchers()
 }
 
 /*
-	A "Switch Game" row on the main menu itself, just above Quit, where the
-	player looks for it - not only under Options. Added here, after every
+	Our rows on the main menu itself: Switch Game and Multiplayer just above
+	Quit, Game Or Die Options right under Options. Added here, after every
 	MENUDEF is parsed, because a mod that brings its own main menu replaces
 	the whole definition and a row written in MENUDEF would vanish with it.
 
 	It is a text row in the menu's own font and colors, like the text rows
-	Heretic and Hexen already use; Quit moves down one line to make room. A
-	main menu with no Quit row (a mod's own design) is left alone - Switch
-	Game is still under Options.
+	Heretic and Hexen already use; what is below moves down one line to make
+	room. A main menu with no Quit row (a mod's own design) is left alone: false,
+	and the rows go under Options instead.
 
 	A mod's menu with no room at the bottom for one more row (Brutal Doom's:
 	its rows already reach the bottom in the re-release's taller font, Quit
 	half cut off) is drawn smaller, all of it - the logo too - by the same
-	amount and still centered, until its last row fits. A menu that had room
-	is left exactly as it was.
+	amount and still centered, until its last row fits; the same for a row too
+	long for its right edge. A menu that had room is left exactly as it was.
 */
-static void AddToMainMenu(FName menuName, FName ours = "DoomVRSwitchGame", const char* label = "Switch Game", int hotkey = 'w')
+static bool AddToMainMenu(FName menuName, FName ours = "DoomVRSwitchGame", const char* label = "Switch Game", int hotkey = 'w', FName under = NAME_None)
 {
 	DMenuDescriptor** menu = MenuDescriptors.CheckKey(menuName);
-	if (menu == nullptr || *menu == nullptr || !(*menu)->IsKindOf(RUNTIME_CLASS(DListMenuDescriptor))) return;
+	if (menu == nullptr || *menu == nullptr || !(*menu)->IsKindOf(RUNTIME_CLASS(DListMenuDescriptor))) return false;
 	auto ld = static_cast<DListMenuDescriptor*>(*menu);
 
 	const FName quitMenu("QuitMenu");
-	int quit = -1;
+	int quit = -1, at = -1;		// at: the row ours takes the place of
 	for (unsigned i = 0; i < ld->mItems.Size(); ++i)
 	{
-		if (ld->mItems[i]->mAction == ours) return; // already there
+		if (ld->mItems[i]->mAction == ours) return true; // already there
 		if (ld->mItems[i]->mAction == quitMenu) quit = int(i);
+		if (under != NAME_None && ld->mItems[i]->mAction == under) at = int(i) + 1;
 	}
-	if (quit < 0 || ld->mFont == nullptr) return;
+	if (quit < 0 || ld->mFont == nullptr) return false;
+	if (at < 0 || at > quit) at = quit;
 
-	const double x = ld->mItems[quit]->mXpos, y = ld->mItems[quit]->mYpos;
+	const double x = ld->mItems[at]->mXpos, y = ld->mItems[at]->mYpos, foot0 = ld->mItems[quit]->mYpos;
 	const int step = ld->mLinespacing > 0 ? ld->mLinespacing : 16;
 	const int height = ld->mVirtHeight > 0 ? ld->mVirtHeight : 200;
-	const bool room = y + 2 * step <= height;
+	const int over = int(ceil(x)) + ld->mFont->StringWidth(label) + 4 - (ld->mVirtWidth > 0 ? ld->mVirtWidth : 320);
+	const bool room = foot0 + 2 * step <= height && over <= 0;
 
-	for (unsigned i = unsigned(quit); i < ld->mItems.Size(); ++i)
+	for (unsigned i = unsigned(at); i < ld->mItems.Size(); ++i)
 		if (ld->mItems[i]->mYpos >= y) ld->mItems[i]->mYpos += step;
 	DMenuItemBase* it = CreateListMenuItemText(x, y, step, hotkey, label, ld->mFont,
 	                                           ld->mFontColor, ld->mFontColor2, ours, 0);
-	ld->mItems.Insert(unsigned(quit), it);
+	ld->mItems.Insert(unsigned(at), it);
 	GC::WriteBarrier(ld, it);
-	if (ld->mSelectedItem >= quit) ++ld->mSelectedItem;
-	if (room) return;
+	if (ld->mSelectedItem >= at) ++ld->mSelectedItem;
+	if (room) return true;
 
 	// No room: the menu's own size, or the 320x200 of a "clean" one, becomes a
 	// taller one of the same shape - its lowest row's foot a little above the
@@ -575,16 +610,34 @@ static void AddToMainMenu(FName menuName, FName ours = "DoomVRSwitchGame", const
 	double foot = 0;
 	for (auto item : ld->mItems)
 		if (item->mAction != NAME_None && item->mYpos + ld->mFont->GetHeight() > foot) foot = item->mYpos + ld->mFont->GetHeight();
-	const int h = int(ceil(foot)) + 4;
-	if (h <= h0) return;
-	const int w = int(ceil(double(w0) * h / h0));
-	const double dx = (w - w0) / 2.;
-	for (auto item : ld->mItems) item->mXpos += dx;
+	// Too long: half of what the width gains is on that side.
+	const int need = foot0 + 2 * step <= height ? h0 : (std::max)(int(ceil(foot)) + 4, h0);
+	const int w = (std::max)(int(ceil(double(w0) * need / h0)), over > 0 ? w0 + 2 * over : 0);
+	const int h = int(ceil(double(h0) * w / w0));
+	if (h <= h0) return true;
+	const double dx = (w - w0) / 2., dy = (h - need) / 2.;
+	for (auto item : ld->mItems) { item->mXpos += dx; item->mYpos += dy; }
 	if (ld->mWLeft > 0) ld->mWLeft += int(dx);
 	if (ld->mWRight > 0) ld->mWRight += int(dx);
 	ld->mVirtWidth = w;
 	ld->mVirtHeight = h;
-	Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: %s drawn at %d%% to fit Switch Game and Quit\n", menuName.GetChars(), int(100. * h0 / h + 0.5));
+	Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: %s drawn at %d%% to fit %s\n", menuName.GetChars(), int(100. * h0 / h + 0.5), label);
+	return true;
+}
+
+// A main menu that could not take our rows: first in Doom's Options, where a
+// player of that mod can still reach them.
+static void AddToOptions(FName ours, const char* label)
+{
+	for (FName name : { FName("OptionsMenu"), FName("OptionsMenuSimple") })
+	{
+		DMenuDescriptor** menu = MenuDescriptors.CheckKey(name);
+		if (menu == nullptr || *menu == nullptr || !(*menu)->IsKindOf(RUNTIME_CLASS(DOptionMenuDescriptor))) continue;
+		auto options = static_cast<DOptionMenuDescriptor*>(*menu);
+		auto row = CreateOptionMenuItemSubmenu(label, ours, 0);
+		options->mItems.Insert(0, row);
+		GC::WriteBarrier(options, row);
+	}
 }
 
 /*
@@ -630,8 +683,17 @@ CCMD(vr_modkey)
 	AddCommandString(KeySections[s].mActions[a].mAction.GetChars());
 }
 
+static bool gModKeys = false;
+
+// Game Or Die Options has a row for the page, on Controls, in a game with one.
+bool DoomVR_HasModKeys()
+{
+	return gModKeys;
+}
+
 static void DoomVR_BuildModKeysMenu()
 {
+	gModKeys = false;
 	DMenuDescriptor** menu = MenuDescriptors.CheckKey("DoomVRModKeys");
 	if (menu == nullptr || *menu == nullptr || !(*menu)->IsKindOf(RUNTIME_CLASS(DOptionMenuDescriptor))) return;
 	auto desc = static_cast<DOptionMenuDescriptor*>(*menu);
@@ -664,17 +726,13 @@ static void DoomVR_BuildModKeysMenu()
 		desc->mItems.Push(CreateOptionMenuItemStaticText(" "));
 		desc->mItems.Push(CreateOptionMenuItemStaticText("Keys you hold down go on a button: Customize Controls"));
 	}
-	DMenuDescriptor** vr = MenuDescriptors.CheckKey("DoomVROptions");
-	if (rows == 0 || vr == nullptr || *vr == nullptr || !(*vr)->IsKindOf(RUNTIME_CLASS(DOptionMenuDescriptor))) return;
-	// Its own name on the row: "Doom RPG", as the player knows it.
-	auto options = static_cast<DOptionMenuDescriptor*>(*vr);
-	auto row = CreateOptionMenuItemSubmenu(first.GetChars(), "DoomVRModKeys", 0);
-	options->mItems.Insert(0, row);
-	GC::WriteBarrier(options, row);
+	gModKeys = rows > 0;
+	if (rows == 0) return;
 	bool myWad = false;
 	for (int i = 1; i < Args->NumArgs(); ++i) if (stricmp(Args->GetArg(i), "+vr_book_game") == 0) myWad = true;
 	if (myWad)
 	{
+		// Its own name on the row: "Doom RPG", as the player knows it.
 		AddToMainMenu("MainMenu", "DoomVRModKeys", first.GetChars(), 'k');
 		AddToMainMenu("MainMenuTextOnly", "DoomVRModKeys", first.GetChars(), 'k');
 	}
@@ -698,12 +756,18 @@ void DoomVR_BuildSwitchGameMenu()
 		m_simpleoptions = true;
 		vr_simple_options_set = true;
 	}
-	AddToMainMenu("MainMenu");
+	const bool switchRow = AddToMainMenu("MainMenu");
 	AddToMainMenu("MainMenuTextOnly");
 	AddToMainMenu("MainMenu", "DoomVRMultiplayer", "Multiplayer", 'm');
 	AddToMainMenu("MainMenuTextOnly", "DoomVRMultiplayer", "Multiplayer", 'm');
 	DoomVR_BuildMultiplayerMenus();
 	DoomVR_BuildModKeysMenu();
+	const bool optionsRow = AddToMainMenu("MainMenu", "DoomVRGameOrDieMenu", "Game Or Die Options", 'd', "OptionsMenu");
+	AddToMainMenu("MainMenuTextOnly", "DoomVRGameOrDieMenu", "Game Or Die Options", 'd', "OptionsMenu");
+	if (!switchRow) AddToOptions("DoomVRSwitchGame", "Switch Game");
+	if (!optionsRow) AddToOptions("DoomVRGameOrDieMenu", "Game Or Die Options");
+	if (!switchRow || !optionsRow)
+		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: this game's own main menu has no Quit row: Game Or Die Options and Switch Game are under Options\n");
 	AddFoundGames();	// before Build Your Own Game reads the catalogue, and before the list
 	DoomVR_BuildBuildMenu();
 
@@ -722,6 +786,10 @@ void DoomVR_BuildSwitchGameMenu()
 		{
 			if (n == 0) return;
 			d->mItems.Push(CreateOptionMenuItemStaticText(" "));
+			// Build Your Own Game, for whoever wants it; the builds made there are
+			// the first group at the top.
+			if (FileExists(LaunchersDir() + "_build.txt"))
+				d->mItems.Push(CreateOptionMenuItemSubmenu("Build your own game...", "DoomVRBuild", 0));
 			for (unsigned i = 0; i < n; ++i) d->mItems.Push(d->mItems[i]);
 			d->mItems.Delete(0, n);
 			FString last;
@@ -737,12 +805,6 @@ void DoomVR_BuildSwitchGameMenu()
 		desc->mItems.Push(CreateOptionMenuItemStaticText("No launchers found in the launchers folder."));
 		desc->mItems.Push(CreateOptionMenuItemStaticText("Run SETUP.bat to write one per game."));
 		return;
-	}
-	// Build Your Own Game first, then the builds made there.
-	if (FileExists(LaunchersDir() + "_build.txt"))
-	{
-		desc->mItems.Push(CreateOptionMenuItemSubmenu("Build your own game...", "DoomVRBuild", 0));
-		desc->mItems.Push(CreateOptionMenuItemStaticText(" "));
 	}
 	// Grouped by game, in this order; any other group after them, "Other"
 	// last. Each group's rows stay in name order.

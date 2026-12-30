@@ -316,7 +316,8 @@ CUSTOM_CVAR (Int, autosavecount, 4, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
 }
 
 CVAR (Int, quicksavenum, -1, CVAR_NOSET|CVAR_ARCHIVE|CVAR_GLOBALCONFIG);
-CVAR (Bool, quicksaverotation, false, CVAR_ARCHIVE|CVAR_GLOBALCONFIG);
+// DoomVR: every quicksave its own save (a few kept), not one slot overwritten.
+CVAR (Bool, quicksaverotation, true, CVAR_ARCHIVE|CVAR_GLOBALCONFIG);
 
 CUSTOM_CVAR (Int, quicksaverotationcount, 4, CVAR_ARCHIVE|CVAR_GLOBALCONFIG)
 {
@@ -2374,7 +2375,7 @@ void G_DoAutoSave ()
 	num.Int = nextautosave;
 	autosavenum->ForceSet (num, CVAR_Int);
 
-	file = G_BuildSaveName(FStringf("auto%02d", nextautosave).GetChars());
+	file = G_BuildSaveName(DoomVR_SlotName("auto", nextautosave).GetChars());
 
 	// The hint flag is only relevant on the primary level.
 	if (!(primaryLevel->flags2 & LEVEL2_NOAUTOSAVEHINT))
@@ -2388,7 +2389,8 @@ void G_DoAutoSave ()
 	}
 
 	readableTime = myasctime ();
-	description.Format("Autosave %s", readableTime);
+	// DoomVR: the save names its level.
+	description.Format("Autosave %s - %s", primaryLevel->MapName.GetChars(), primaryLevel->LevelName.GetChars());
 	G_DoSaveGame (false, false, file, description.GetChars());
 }
 
@@ -2417,14 +2419,15 @@ void G_DoQuickSave ()
 	num.Int = lastquicksave;
 	quicksavenum->ForceSet (num, CVAR_Int);
 
-	file = G_BuildSaveName(FStringf("quick%02d", lastquicksave).GetChars());
+	file = G_BuildSaveName(DoomVR_SlotName("quick", lastquicksave).GetChars());
 
 	readableTime = myasctime ();
-	description.Format("Quicksave %s", readableTime);
+	description.Format("Quicksave %s - %s", primaryLevel->MapName.GetChars(), primaryLevel->LevelName.GetChars());
 	G_SaveGame(file.GetChars(), description.GetChars(), true);
 }
 
 
+EXTERN_CVAR(String, vr_current_game)
 static void PutSaveWads (FSerializer &arc)
 {
 	const char *name;
@@ -2436,6 +2439,9 @@ static void PutSaveWads (FSerializer &arc)
 	// Name of wad the map resides in
 	name = fileSystem.GetResourceFileName (fileSystem.GetFileContainer (primaryLevel->lumpnum));
 	arc.AddString("Map WAD", name);
+
+	// DoomVR: and the game as Switch Game names it (DoomVR_SaveIsThisGames).
+	if (strlen(*vr_current_game) > 0) arc.AddString("DoomVR Game", *vr_current_game);
 }
 
 static void PutSaveComment (FSerializer &arc)

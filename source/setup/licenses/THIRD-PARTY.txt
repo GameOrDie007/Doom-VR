@@ -7,9 +7,10 @@ UZDoom. The source is at https://github.com/GameOrDie007/Doom-VR.
 
 Game Or Die's own work in this download - the Game Tome (gametome\: the
 layer and its books), Game Or Die Hands (setup\gdh\: the hands, their
-styles, gdh_setup.exe and the 3D gun packs), the covers, splash and
-backdrop (setup\boxart\, setup\*.png) and the Setup scripts (setup\*.ps1,
-the .bat files) - is Copyright (C) 2026 Game Or Die, all rights reserved.
+styles, gdh_setup.exe and the 3D gun packs), the shoulder rig (its model
+and picture, doomvr/rig in uzdoom.pk3), the covers, splash and backdrop
+(setup\boxart\, setup\*.png) and the Setup scripts (setup\*.ps1, the
+.bat files) - is Copyright (C) 2026 Game Or Die, all rights reserved.
 It may be redistributed only as part of Doom VR, unchanged. It is not
 covered by the GPL: it is not built into uzdoom.exe. The CC0 work it is
 made from is credited below. The Game Or Die name and logo are not licensed
@@ -25,6 +26,13 @@ Built into uzdoom.exe:
   pcvr-xr, Game Or Die's OpenXR layer
       GPL-3.0-or-later - licenses\pcvr-xr (GPL-3.0).txt. Its source is
       published with Doom VR's.
+  Chakra Petch, Press Start 2P
+                       the lettering of Game Or Die Options, drawn from the
+                       fonts of the Chakra Petch Project Authors and the
+                       Press Start 2P Project Authors, both under the
+                       SIL Open Font License 1.1 -
+                       licenses\OFL-ChakraPetch.txt,
+                       licenses\OFL-PressStart2P.txt.
 
 Beside uzdoom.exe:
 
@@ -50,8 +58,8 @@ In setup\gdh\:
                        that game art is in this folder.
 
   slayer\, slayer_armor\
-                       The Doom games' hand styles (VR Options > Hands and
-                       Weapons > Hands style): the classic marine's padded
+                       The Doom games' hand styles (Game Or Die Options >
+                       Hands and Weapons > Hands): the classic marine's padded
                        gloves and the Slayer's armored gloves. Game Or Die's
                        own work on the same CC0 hands; their textures use
                        three CC0 1.0 (public domain) photo scans: "Human
@@ -59,7 +67,7 @@ In setup\gdh\:
                        and Leather 014 and Fabric 045 from ambientCG.com.
 
   gameordie\
-                       The Game Or Die gloves (Hands style: Game Or Die).
+                       The Game Or Die gloves (Hands: Game Or Die).
                        Game Or Die's own work on the same CC0 hands.
 
   doomvr-weapons-doom-b.pk3

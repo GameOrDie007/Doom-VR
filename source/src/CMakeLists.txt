@@ -1127,7 +1127,10 @@ set (PCH_SOURCES
 	common/menu/doomvr_switchgame.cpp
 	common/menu/doomvr_build.cpp
 	doomvr_tune.cpp
+	doomvr_options.cpp
 	doomvr_multiplayer.cpp
+	doomvr_deck.cpp
+	doomvr_deck_net.cpp
 	common/menu/savegamemanager.cpp
 	common/statusbar/base_sbar.cpp
 
@@ -1239,6 +1242,11 @@ set( GAME_SOURCES
 	${PCH_SOURCES}
 	common/utility/x86.cpp
 	common/thirdparty/strnatcmp.c
+	gdo/gdo_menu.c
+	gdo/gdo_settings.c
+	gdo/gdo_draw.c
+	gdo/gdo_standard.c
+	gdo/gdo_testing.c
 	common/thirdparty/utf8proc/utf8proc.c
 	common/thirdparty/stb/stb_sprintf.c
 	common/utility/zstring.cpp

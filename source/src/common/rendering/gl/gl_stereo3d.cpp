@@ -797,6 +797,39 @@ void FGLRenderer::KeepPanelForObserver(int w, int h)
 	gPanelGL.fresh = true;
 }
 
+
+// DoomVR: the co-op lobby's starfield in an eye (doomvr_headset.cpp places
+// the stars): black, then each star a small square cleared to its brightness.
+// Clears only, so it draws the same on every GL there is, with no shader.
+static void DoomVR_DrawLobbyStars(int eye, int w, int h)
+{
+	static DoomVR_StarRect stars[1024];
+	const int n = DoomVR_LobbyStars(eye, w, h, stars, 1024);
+	if (n < 0) return;
+	const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+	GLint box[4];
+	glGetIntegerv(GL_SCISSOR_BOX, box);
+	GLboolean mask[4];
+	glGetBooleanv(GL_COLOR_WRITEMASK, mask);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	glDisable(GL_SCISSOR_TEST);
+	glClearColor(0.f, 0.f, 0.f, 1.f);
+	glClear(GL_COLOR_BUFFER_BIT);
+	glEnable(GL_SCISSOR_TEST);
+	for (int i = 0; i < n; ++i)
+	{
+		const DoomVR_StarRect& r = stars[i];
+		const float b = r.bright;
+		glScissor(r.x, r.y, r.size, r.size);
+		glClearColor(0.92f * b, 0.92f * b, b, 1.f);
+		glClear(GL_COLOR_BUFFER_BIT);
+	}
+	glScissor(box[0], box[1], box[2], box[3]);
+	if (!scissor) glDisable(GL_SCISSOR_TEST);
+	glColorMask(mask[0], mask[1], mask[2], mask[3]);
+	glClearColor(0.f, 0.f, 0.f, 0.f);
+}
+
 // DoomVR: each eye texture into that eye's swapchain image, then the left eye
 // to the desktop window - the spectator view's steady cut-out of it, or the
 // whole eye - then the frame to the runtime.
@@ -827,6 +860,7 @@ void FGLRenderer::PresentHeadset()
 			DoomVR_BeginEye(eye);
 			mBuffers->BindEyeTexture(eye, 0);
 			DrawPresentTexture(eyeBox, true);
+			DoomVR_DrawLobbyStars(eye, w, h);
 			// The picture exactly as the headset gets it - gamma and all -
 			// read back only on the frame a screenshot was asked for: a
 			// readback stalls the GPU.

@@ -39,6 +39,8 @@
 #include "vectors.h"
 #include "m_round.h"
 
+FTexture* DoomVR_NewOptionsPicture();	// doomvr_options.cpp
+
 using namespace FileSys;
 FTextureManager TexMan;
 
@@ -1203,6 +1205,13 @@ void FTextureManager::Init()
 	mt = MakeGameTexture(new AnimTexture(), "AnimTextureFrame2", ETextureType::Override);
 	mt->SetUpscaleFlag(false, true);
 	AddGameTexture(mt);
+	// DoomVR: Game Or Die Options, painted by doomvr_options.cpp, two in turn as above.
+	for (const char* name : { "DoomVROptionsPicture1", "DoomVROptionsPicture2" })
+	{
+		mt = MakeGameTexture(DoomVR_NewOptionsPicture(), name, ETextureType::Override);
+		mt->SetUpscaleFlag(false, true);
+		AddGameTexture(mt);
+	}
 }
 
 void FTextureManager::AddTextures(void (*progressFunc_)(), void (*checkForHacks)(BuildInfo&), void (*customtexturehandler)())

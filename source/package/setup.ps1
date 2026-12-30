@@ -778,6 +778,8 @@ function Do-Install {
         # Any book's notes and closing page are the player's, and so is a book
         # they added themselves (a gametome\tome-<game> this release does not ship).
         if ($rel -like 'game\gametome\*' -and $f.Name -in 'ink.txt', 'place.txt', 'typed.txt') { $isPlayer = $true }
+        # The Journal: the days the book wrote (diary.txt) and their pictures (diary\).
+        if ($rel -match '^game\\gametome\\[^\\]+\\diary(\.txt|\\)') { $isPlayer = $true }
         if ($f.Name -like 'doomvr.ini.before-reset-*') { $isPlayer = $true }	# settings Reset settings set aside
         if ($rel -like 'game\gametome\tome-*' -and -not (Test-Path -LiteralPath (Join-Path $src $rel.Substring(5)))) { $isPlayer = $true }
         if ($isPlayer -or $rel -ieq 'install-manifest.txt' -or $rel -ieq 'setup-log.txt') { continue }
@@ -950,7 +952,7 @@ function Do-Collect {
         $p = Join-Path $tomes 'GameTomeLayer_log.txt'
         if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination $dst }
         foreach ($b in @(Get-ChildItem -LiteralPath $tomes -Directory -ErrorAction SilentlyContinue)) {
-            foreach ($f in @('ink.txt', 'typed.txt', 'test-boxes.txt')) {
+            foreach ($f in @('ink.txt', 'typed.txt', 'diary.txt', 'test-boxes.txt')) {
                 $p = Join-Path $b.FullName $f
                 if (-not (Test-Path -LiteralPath $p)) { continue }
                 $bd = Join-Path $dst ('gametome\' + $b.Name)

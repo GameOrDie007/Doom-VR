@@ -23,6 +23,9 @@ enum { VR_HEADSET = 20 };
 // True while a headset session is up and vr_mode asks for it. Everything else
 // in this file is safe to call when it is false: the flat game is untouched.
 bool DoomVR_Active();
+// Left-handed play on controllers with X and Y on the left one: those two are
+// the menus' A and B.
+bool DoomVR_MenuOnXY();
 
 
 // Before the GL context goes. A session left alive when its context is
@@ -216,6 +219,13 @@ bool DoomVR_HandsMatrix(int hand, float out[16], DoomVR_HandInput& in, int mode 
 #define DOOMVR_HOLSTERS 7
 bool DoomVR_HolsterMarker(int i, float out[16], double& handDist, bool& ready);
 bool DoomVR_SetHolsterModel(int i);
+// The shoulder rig in place of the hip's holster (Holsters: Shoulder rig), and
+// its leather's place in the drawn eye's view (false: not worn this frame).
+bool DoomVR_ShoulderRig();
+bool DoomVR_RigMatrix(float out[16], bool& leftorium);
+// The gun being placed goes in the rig's holster: the turn that lays its model
+// level (3x3, columns) and the width of the leather's pocket, metres.
+bool DoomVR_RigSeat(float tilt[9], float& pocket);
 // doomvr_hands.cpp: a grip at holster i - the draw, the put-away, or false
 // when it is refused (empty, no ammo).
 bool DoomVR_HolsterDraw(int i);

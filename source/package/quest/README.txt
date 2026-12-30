@@ -41,6 +41,13 @@ The game picker opens first, as on the PC; Switch Game (main menu, or Options)
 has every game. Your settings from the PC come over the first time, so your
 hand fits and options are the same.
 
+Quest 3 buttons: A use, B jump, X reload, Y crouch. Everything about VR is in
+Game Or Die Options on the main menu: turning, eye height, holsters on your hip
+or in a shoulder rig, left-handed, the HUD, what every button does, cheats.
+
+The game's manual is a book: hold both hands open, palms up. B, Y or Menu
+closes it. Game Or Die Options > Game Tome opens it too, or turns that off.
+
 Uninstall, logs
 ---------------
 Uninstall.bat / Uninstall Steam Frame.bat   remove the app; your settings and

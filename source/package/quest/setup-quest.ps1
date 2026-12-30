@@ -106,7 +106,7 @@ $FrameSaveRoot = Join-Path ([Environment]::GetFolderPath('MyDocuments')) ($Produ
 $EngineFiles = @('uzdoom.exe', 'uzdoom.pk3', 'brightmaps.pk3', 'game_support.pk3', 'game_widescreen_gfx.pk3', 'lights.pk3',
                  'openxr_loader.dll', 'soft_oal.dll', 'sndfile.dll', 'licenses.zip', 'version.txt', 'engine-version.txt')
 # Folders of the PC's game folder that stay on the PC: the PC Setup's own scripts and tools, the
-# Game Tome's Windows layer and books (no book on the headsets yet), logs, screenshots, saves.
+# Game Tome's Windows layer, logs, screenshots, saves.
 $SkipDirs = @('setup', 'logs', 'screenshots', 'saves', 'soundfonts', 'fm_banks', '.config')
 
 # --- the log ----------------------------------------------------------------------
@@ -262,6 +262,7 @@ function Stage-Game {
     if (-not (Test-Path -LiteralPath (Join-Path $src 'setup\setup.ps1'))) { throw ('this download has no PC Setup to put the games together with (' + $src + ')') }
     foreach ($f in Get-ChildItem -LiteralPath $src -Recurse -File) {
         $rel = $f.FullName.Substring($src.Length + 1)
+        if ($rel -like 'gametome\*') { continue }	# goes to the headset from the download itself (step 7b)
         $dst = Join-Path $game $rel
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
         if (-not (Test-Path -LiteralPath $dst) -or (Get-Item -LiteralPath $dst).Length -ne $f.Length -or (Get-Item -LiteralPath $dst).LastWriteTimeUtc -lt $f.LastWriteTimeUtc) {
@@ -284,6 +285,16 @@ function Stage-Game {
     return $game
 }
 
+# This release's Game Tome (books.txt, tome, tome-<game>, controllers): path under gametome (with /) -> the file.
+function Tome-Files {
+    $list = @{}
+    $root = Join-Path $QuestHere 'game\gametome'
+    if (-not (Test-Path -LiteralPath $root)) { return $list }
+    $root = (Resolve-Path -LiteralPath $root).ProviderPath.TrimEnd('\')
+    foreach ($f in Get-ChildItem -LiteralPath $root -Recurse -File) { $list[$f.FullName.Substring($root.Length + 1).Replace('\', '/')] = $f }
+    return $list
+}
+
 # What goes to the headset from a game folder: relative path (with /) -> the file. Not the
 # engine's own files (the app has them), not the PC Setup's folder, not logs or saves.
 function Game-Files([string] $game) {
@@ -296,6 +307,10 @@ function Game-Files([string] $game) {
         if ($SkipDirs -contains $top) { continue }
         if ($f.Extension -in @('.exe', '.dll')) { continue }
         # The Game Tome: its books go (tome, tome-<game>, books.txt); the PC's layer (.dll, .json, layer\) stays.
+        # The books this release carries go on their own (step 7b), never a PC install's older ones.
+        if ($top -eq 'gametome' -and (Test-Path -LiteralPath (Join-Path $QuestHere ('game\' + $rel.Replace('/', '\'))))) { continue }
+        # Not the PC's Journal (diary.txt, diary\): each headset writes its own days.
+        if ($rel -match '^gametome/[^/]+/diary(\.txt|/)') { continue }
         if ($top -eq 'gametome' -and ($f.Extension -eq '.json' -or $rel -match '^gametome/layer/' -or $f.Name -match '^GameTomeLayer')) { continue }
         if ($f.Name -match '^log-doomvr.*\.txt$|^log-hands\.txt$|^setup-log\.txt$|^doomvr\.ini$|\.prev\.txt$|^\.') { continue }
         $list[$rel] = $f
@@ -684,33 +699,33 @@ function Do-Install {
         Open-AdbDirs
         $have = Remote-Sizes
         $bad = @($g.Files.Keys | Where-Object { -not $have.ContainsKey($_) -or $have[$_] -ne $g.Files[$_].Length })
-        if ($bad) { throw ($bad.Count + ' files did not arrive whole (' + (($bad | Select-Object -First 5) -join ', ') + '). Run Setup again.') }
+        if ($bad) { throw ([string]$bad.Count + ' files did not arrive whole (' + (($bad | Select-Object -First 5) -join ', ') + '). Run Setup again.') }
         Log ('  ' + $todo.Count + ' files copied and checked')
     }
 
-    # 7b. The Game Tome's controller models (its Controls page draws the real controllers): a
-    #     PC reads them from SteamVR, a headset has none, so this release carries them and
-    #     they go beside the books, once (only when missing or changed).
-    $ctl = Join-Path $QuestHere 'game\gametome\controllers'
-    if (Test-Path -LiteralPath $ctl) {
-        $ctlRoot = (Resolve-Path -LiteralPath $ctl).ProviderPath.TrimEnd('\')
-        $ctlFiles = @{}
-        foreach ($f in Get-ChildItem -LiteralPath $ctlRoot -Recurse -File) { $ctlFiles['gametome/controllers/' + $f.FullName.Substring($ctlRoot.Length + 1).Replace('\', '/')] = $f }
-        $ctlTodo = @($ctlFiles.Keys | Where-Object { -not $have.ContainsKey($_) -or $have[$_] -ne $ctlFiles[$_].Length })
-        if ($ctlTodo) {
-            Say ('  Copying the controller models for the Game Tome (' + $ctlFiles.Count + ' files)...')
-            $tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
-            $tar = Join-Path ([System.IO.Path]::GetTempPath()) 'doom-vr-quest-controllers.tar'
-            & $tarExe -cf $tar -C (Split-Path -Parent $ctlRoot) 'controllers'
-            if ($LASTEXITCODE) { throw 'packing the controller models failed' }
-            $p = Run-Adb @('push', $tar, '/data/local/tmp/doom-vr-controllers.tar')
-            if ($p.Code -ne 0) { throw ('copying the controller models failed: ' + $p.Out) }
-            $x = Shell ('mkdir -p "' + $RemoteGame + '/gametome" && cd "' + $RemoteGame + '/gametome" && tar -xf /data/local/tmp/doom-vr-controllers.tar && echo UNPACKED; rm -f /data/local/tmp/doom-vr-controllers.tar')
-            if ($x -notmatch 'UNPACKED') { throw ('unpacking the controller models on the headset failed: ' + $x) }
-            Remove-Item -LiteralPath $tar -Force
-            Open-AdbDirs
-            Log ('  controller models: ' + $ctlFiles.Count + ' files copied')
-        } else { Log '  the controller models are already on the headset' }
+    # 7b. The Game Tome, this release's own: the books, and the controller models their Controls
+    #     page draws (a PC reads those from SteamVR, a headset has none). Never the books of a PC
+    #     install, which may be an older version's; only what is missing or changed.
+    $tome = Tome-Files
+    $tomeTodo = @($tome.Keys | Where-Object { -not $have.ContainsKey('gametome/' + $_) -or $have['gametome/' + $_] -ne $tome[$_].Length } | Sort-Object)
+    if ($tomeTodo) {
+        $bytes = ($tomeTodo | ForEach-Object { $tome[$_].Length } | Measure-Object -Sum).Sum
+        Say ('  Copying the Game Tome''s books (' + $tomeTodo.Count + ' files, ' + (Size-Text $bytes) + ')...')
+        $tarExe = Join-Path $env:SystemRoot 'System32\tar.exe'
+        $tar = Join-Path ([System.IO.Path]::GetTempPath()) 'doom-vr-quest-tome.tar'
+        $list = Write-Temp 'list-tome.txt' $tomeTodo
+        & $tarExe -cf $tar -C (Join-Path $QuestHere 'game\gametome') -T $list
+        if ($LASTEXITCODE) { throw 'packing the Game Tome failed' }
+        $p = Run-Adb @('push', $tar, '/data/local/tmp/doom-vr-tome.tar')
+        if ($p.Code -ne 0) { throw ('copying the Game Tome failed: ' + $p.Out) }
+        $x = Shell ('mkdir -p "' + $RemoteGame + '/gametome" && cd "' + $RemoteGame + '/gametome" && tar -xf /data/local/tmp/doom-vr-tome.tar && echo UNPACKED; rm -f /data/local/tmp/doom-vr-tome.tar')
+        if ($x -notmatch 'UNPACKED') { throw ('unpacking the Game Tome on the headset failed: ' + $x) }
+        Remove-Item -LiteralPath $tar, $list -Force
+        Open-AdbDirs	# the game writes the player's notes and Journal beside each book
+        $have = Remote-Sizes
+        $bad = @($tomeTodo | Where-Object { $have['gametome/' + $_] -ne $tome[$_].Length })
+        if ($bad) { throw ([string]$bad.Count + ' files of the Game Tome did not arrive whole. Run Setup again.') }
+        Log ('  the Game Tome: ' + $tomeTodo.Count + ' files copied and checked')
     }
 
     # 8. What the app starts with, from the PC's own start launcher.
@@ -892,16 +907,11 @@ function Do-FrameInstall {
     # 5. The games into the app's own folder; what it starts with; the settings the first
     #    time only (the player's own after that).
     $remoteGame = $FrameFiles + '/game'
-    Frame-SyncFiles $g.Files $g.Dir $remoteGame 'the games' | Out-Null
-    # The Game Tome's controller models, as step 7b does for a Quest: a PC's game folder has
-    # none (it reads them from SteamVR), so they come from this download.
-    $ctl = Join-Path $QuestHere 'game\gametome\controllers'
-    if (Test-Path -LiteralPath $ctl) {
-        $ctlRoot = (Resolve-Path -LiteralPath $ctl).ProviderPath.TrimEnd('\')
-        $ctlFiles = @{}
-        foreach ($f in Get-ChildItem -LiteralPath $ctlRoot -Recurse -File) { $ctlFiles[$f.FullName.Substring($ctlRoot.Length + 1).Replace('\', '/')] = $f }
-        Frame-SyncFiles $ctlFiles $ctlRoot ($remoteGame + '/gametome/controllers') 'the Game Tome''s controller models' | Out-Null
-    }
+    # A book's own notes on the Frame are never written over (as step 7 does for a Quest).
+    Frame-SyncFiles $g.Files $g.Dir $remoteGame 'the games' @($g.Files.Keys | Where-Object { $_ -match '/(ink|typed)\.txt$' }) | Out-Null
+    # The Game Tome, this release's own books and controller models, as step 7b does for a Quest.
+    $tome = Tome-Files
+    if ($tome.Count) { Frame-SyncFiles $tome (Join-Path $QuestHere 'game\gametome') ($remoteGame + '/gametome') 'the Game Tome''s books' | Out-Null }
     if ($g.Launch) {
         $lf = Write-Temp 'launch.txt' $g.Launch
         if (-not (Scp-To $lf ($remoteGame + '/launch.txt'))) { throw 'copying launch.txt to the Frame failed' }

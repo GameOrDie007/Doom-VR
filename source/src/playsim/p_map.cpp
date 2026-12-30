@@ -5517,6 +5517,14 @@ void P_RailAttack(FRailParams *p)
 	start.Y = xy.Y;
 	start.Z = shootz;
 
+	// DoomVR: a player's rail shot from the hand or the gun, as P_LineAttack
+	// does it (GitHub #5: rail guns still fired from the head).
+	DVector3 handOrigin;
+	bool fromHand = DoomVR_ShotFromHand(source, false, angle, pitch, handOrigin);
+	if (fromHand) vec = DVector3(DRotator(-pitch, angle, angle));
+	else fromHand = DoomVR_ShotFromGun(source, false, false, handOrigin);
+	if (fromHand) start = handOrigin;
+
 	rail_data.StopAtInvul = (puffDefaults->flags3 & MF3_FOILINVUL) ? false : true;
 	rail_data.MThruSpecies = ((puffDefaults->flags6 & MF6_MTHRUSPECIES)) ? true : false;
 
@@ -5549,7 +5557,7 @@ void P_RailAttack(FRailParams *p)
 			rail_data.UseThruBits = !!(thepuff->flags8 & MF8_ALLOWTHRUBITS);
 	}
 
-	Trace(start, source->Sector, vec, p->distance, MF_SHOOTABLE, ML_BLOCKEVERYTHING, source, trace,	flags, ProcessRailHit, &rail_data);
+	Trace(start, fromHand ? source->Level->PointInSector(start.XY()) : source->Sector, vec, p->distance, MF_SHOOTABLE, ML_BLOCKEVERYTHING, source, trace,	flags, ProcessRailHit, &rail_data);
 
 	// Hurt anything the trace hit
 	unsigned int i;

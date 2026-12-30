@@ -4,7 +4,7 @@
 ** The in-headset weapon tuner: each weapon's fit in the hand, set by the
 ** player while holding it, saved, and shipped as the defaults.
 **
-** vr_tune on (VR Options > Hands and Weapons, or the console). THE KEYBOARD,
+** vr_tune on (VR Fine-Tuning > Aiming and Shots, or the console). THE KEYBOARD,
 ** as a tuner in the headset uses it (NOLF, UT99): End steps to the next mode, the
 ** arrows and PgUp/PgDn move the weapon one step a press, Home changes the
 ** step (fine, normal, coarse), Insert puts this weapon back to the measured

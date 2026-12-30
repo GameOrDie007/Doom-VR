@@ -140,6 +140,7 @@ void FSavegameManager::ReadSaveStrings()
 
 		LastSaved = LastAccessed = -1;
 		quickSaveSlot = nullptr;
+		int others = 0;		// DoomVR: another game's, kept off this list
 		FileSys::FileList list;
 		if (FileSys::ScanDirectory(list, G_GetSavegamesFolder().GetChars(), "*." SAVEGAME_EXT, true))
 		{
@@ -201,6 +202,9 @@ void FSavegameManager::ReadSaveStrings()
 						}
 						else if (iwad.CompareNoCase(fileSystem.GetResourceFileName(fileSystem.GetIwadNum())) == 0)
 						{
+							// DoomVR: another game on a file of the same name (Heretic and
+							// Heretic (2025) are both heretic.wad). Its saves are its own.
+							if (!DoomVR_SaveIsThisGames(arc.GetString("DoomVR Game"))) { ++others; continue; }
 							missing = !G_CheckSaveGameWads(arc, false);
 						}
 						else
@@ -220,6 +224,7 @@ void FSavegameManager::ReadSaveStrings()
 					}
 				}
 			}
+			Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: saves: %u for this game, %d of another left out\n", SaveGames.Size(), others);
 		}
 	}
 }

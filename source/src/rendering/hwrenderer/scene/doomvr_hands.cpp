@@ -66,9 +66,9 @@
 #include <string>
 
 // Doom VR ships with our hands and all of Physical Play on (each a switch in
-// VR Options): the way it was played through its testing.
+// Game Or Die Options): the way it was played through its testing.
 CVAR(Bool, vr_hands, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)
-// The Doom games' hands (VR Options > Hands and Weapons): 0 the classic marine
+// The Doom games' hands (Game Or Die Options > Hands and Weapons): 0 the classic marine
 // - padded fingerless gloves, as in Doom, Doom II and Doom 64 - 1 the Slayer's
 // armored gloves. The
 // other games keep their own hands.
@@ -735,6 +735,8 @@ namespace
 		AActor* hip = HolsterGun(pl, 1);
 		AActor* shoulder = HolsterGun(pl, 2);
 		static const int order[3] = { 2, 4, 3 };	// the other shoulder, the chest, the other hip
+		const bool rig = DoomVR_ShoulderRig();	// nothing hangs at the hips with it
+		if (rig) gPlacePin[3] = nullptr;
 		for (int k = NUM_WEAPON_SLOTS; k >= 1; --k)
 		{
 			const int slot = k % NUM_WEAPON_SLOTS;
@@ -744,7 +746,7 @@ namespace
 				AActor* inv = cls ? pl->mo->FindInventory(cls) : nullptr;
 				if (!Usable(inv) || HolsterKind(inv) == 0 || inv == hip || inv == shoulder || PinnedToPlace(cls)) continue;
 				for (int p : order)
-					if (!gPlacePin[p]) { gPlacePin[p] = cls; break; }
+					if (!gPlacePin[p] && !(rig && p == 3)) { gPlacePin[p] = cls; break; }
 			}
 		}
 	}
@@ -785,6 +787,7 @@ const void* DoomVR_ReadyWeaponId()
 // its gun comes out the way the weapon wheel switches; at the holster of the
 // gun in hand, it is put away. False: refused (the holster is empty).
 static const char* const kPlaceNames[DOOMVR_HOLSTERS] = { "hip", "shoulder", "other shoulder", "other hip", "chest", "ammo pouch", "grenade" };
+static const char* PlaceName(int i) { return DoomVR_ShoulderRig() && i == 0 ? "shoulder rig" : DoomVR_ShoulderRig() && i == 5 ? "rig's pouch" : kPlaceNames[i]; }
 
 // The off hand's places, only where the game has the action: a reload (the
 // gun in hand has one, or the mod made a "reload" command) and a grenade
@@ -792,7 +795,9 @@ static const char* const kPlaceNames[DOOMVR_HOLSTERS] = { "hip", "shoulder", "ot
 bool DoomVR_PlaceOpen(int i)
 {
 	if (i < 2) return true;
-	if (!vr_phys_body_slots) return false;
+	const bool rig = DoomVR_ShoulderRig();	// it brings its own pouch, and leaves the hips empty
+	if (!vr_phys_body_slots && !(rig && i == 5)) return false;
+	if (i == 3 && rig) return false;
 	if (i <= 4) return true;
 	player_t* pl = &players[consoleplayer];
 	if (i == 5) return C_AliasExists("reload") || (pl->ReadyWeapon && pl->ReadyWeapon->FindState(NAME_Reload));
@@ -817,13 +822,13 @@ bool DoomVR_HolsterDraw(int i)
 		if (i == 6) AddCommandString("grenadetoss");
 		else if (C_AliasExists("reload")) AddCommandString("reload");
 		else { AddCommandString("+reload"); gPouchHeld = true; }
-		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: off hand at the %s - %s\n", kPlaceNames[i], i == 6 ? "grenade thrown" : "reload");
+		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: off hand at the %s - %s\n", PlaceName(i), i == 6 ? "grenade thrown" : "reload");
 		return true;
 	}
 	UpdatePlaces(pl);
 	AActor* gun = GunAt(pl, i);
 	AActor* held = Unpowered(pl->ReadyWeapon);
-	const char* where = kPlaceNames[i];
+	const char* where = PlaceName(i);
 	if (gun && i >= 2 && !Usable(gun))
 	{
 		Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: %s at the %s has no ammo\n", gun->GetClass()->TypeName.GetChars(), where);
@@ -1557,6 +1562,7 @@ void HWDrawInfo::DrawVRWrist(FRenderState& state)
 */
 CVAR(Bool, vr_phys_holster_card, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)	// the first-time card is still to show
 CVAR(Bool, vr_phys_body_card, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)	// the same, for the places on the body
+CVAR(Bool, vr_phys_rig_card, true, CVAR_ARCHIVE | CVAR_GLOBALCONFIG)	// the same, for the shoulder rig
 
 namespace
 {
@@ -1567,6 +1573,161 @@ namespace
 		t.ToUpper();
 		return t;
 	}
+
+	/*
+		The shoulder rig's leather: the holster under the other arm and the
+		magazine pouch under the gun-side one, a model of its own for each hand's
+		set (doomvr/rig/holgear.gdm in uzdoom.pk3). Its light is painted in, so it
+		is drawn flat at the player's light. The harness's straps are in the file
+		and not drawn: with no body under them they would hang in the air and
+		cover the gun from the wearer's own eyes.
+
+		The file: "GODGEAR1", then u32 version 2, pieces, texture width and
+		height, and 112 bytes not needed here; each piece is u32 piece, variant,
+		vertices, indices, then the vertices (position, normal, uv - v from the
+		bottom) and the u32 indices.
+	*/
+	class FDoomVRGear : public FModel
+	{
+	public:
+		struct Piece { unsigned first = 0, count = 0; FVector3 mid{ 0, 0, 0 }; float radius = 0; };
+		Piece pieces[2][2];	// [the holster, the pouch][the right-handed set, the Leftorium's]
+		std::vector<FModelVertex> verts;
+		std::vector<unsigned> indices;
+
+		bool Load(const char*, int, const char*, int) override { return false; }
+		int FindFrame(const char*, bool) override { return 0; }
+		void RenderFrame(FModelRenderer*, FGameTexture*, int, int, double, FTranslationID, const FTextureID*, int) override {}
+		void AddSkins(uint8_t*, const FTextureID*) override {}
+
+		bool Read(const uint8_t* b, size_t size)
+		{
+			auto u32 = [&](size_t at) { return unsigned(b[at]) | unsigned(b[at + 1]) << 8 | unsigned(b[at + 2]) << 16 | unsigned(b[at + 3]) << 24; };
+			const size_t head = 144, vsize = 32;
+			if (size < head || memcmp(b, "GODGEAR1", 8) != 0 || u32(8) != 2) return false;
+			const unsigned n = u32(12);
+			size_t at = head;
+			int found = 0;
+			for (unsigned i = 0; i < n; ++i)
+			{
+				if (size - at < 16) return false;
+				const unsigned piece = u32(at), variant = u32(at + 4), nv = u32(at + 8), ni = u32(at + 12);
+				at += 16;
+				if (nv > 1000000 || ni > 3000000 || ni % 3 || size - at < size_t(nv) * vsize + size_t(ni) * 4) return false;
+				if ((piece == 1 || piece == 2) && variant < 2)
+				{
+					Piece& p = pieces[piece - 1][variant];
+					const unsigned base = unsigned(verts.size());
+					FVector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+					for (unsigned k = 0; k < nv; ++k)
+					{
+						float f[8];
+						memcpy(f, b + at + k * vsize, sizeof(f));
+						FModelVertex v{};
+						v.Set(f[0], f[1], f[2], f[6], 1.f - f[7]);
+						v.SetNormal(f[3], f[4], f[5]);
+						v.SetBoneSelector(0, 0, 0, 0);
+						v.SetBoneWeight(0, 0, 0, 0);
+						verts.push_back(v);
+						lo = FVector3(std::min(lo.X, f[0]), std::min(lo.Y, f[1]), std::min(lo.Z, f[2]));
+						hi = FVector3(std::max(hi.X, f[0]), std::max(hi.Y, f[1]), std::max(hi.Z, f[2]));
+					}
+					p.first = unsigned(indices.size());
+					p.count = ni;
+					p.mid = (lo + hi) * 0.5f;
+					p.radius = float((hi - lo).Length()) * 0.5f;
+					for (unsigned k = 0; k < ni; ++k)
+					{
+						const unsigned x = u32(at + size_t(nv) * vsize + size_t(k) * 4);
+						if (x >= nv) return false;
+						indices.push_back(base + x);
+					}
+					++found;
+				}
+				at += size_t(nv) * vsize + size_t(ni) * 4;
+			}
+			return found == 4;
+		}
+
+		void BuildVertexBuffer(FModelRenderer* renderer) override
+		{
+			if (GetVertexBuffer(renderer->GetType())) return;
+			auto vbuf = renderer->CreateVertexBuffer(true, true);
+			SetVertexBuffer(renderer->GetType(), vbuf);
+			memcpy(vbuf->LockVertexBuffer(unsigned(verts.size())), verts.data(), verts.size() * sizeof(FModelVertex));
+			vbuf->UnlockVertexBuffer();
+			memcpy(vbuf->LockIndexBuffer(unsigned(indices.size())), indices.data(), indices.size() * sizeof(unsigned));
+			vbuf->UnlockIndexBuffer();
+		}
+	};
+
+	FDoomVRGear* RigGear()
+	{
+		static FDoomVRGear* gear = nullptr;	// never deleted: goes with the process, as the hands do
+		static bool tried = false;
+		if (tried) return gear;
+		tried = true;
+		const int lump = fileSystem.CheckNumForFullName("doomvr/rig/holgear.gdm");
+		if (lump >= 0)
+		{
+			auto data = fileSystem.ReadFile(lump);
+			auto g = new FDoomVRGear;
+			if (g->Read((const uint8_t*)data.bytes(), data.size())) { gear = g; g->mFileName = "doomvr/rig/holgear.gdm"; }
+			else delete g;
+		}
+		if (gear) Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: the shoulder rig's leather: holster %u, pouch %u triangles\n", gear->pieces[0][0].count / 3, gear->pieces[1][0].count / 3);
+		else Printf(PrintFlag(PRINT_HIGH | PRINT_NONOTIFY), "DoomVR: the shoulder rig's leather is missing or damaged, none drawn\n");
+		return gear;
+	}
+}
+
+// The rig's leather on the body, at light level `light`; a piece out of sight
+// (they are under the arms: seen only looking down) costs nothing.
+static void DrawRigGear(HWDrawInfo* di, FRenderState& state, int light)
+{
+	float m[16];
+	bool leftorium = false;
+	if (!DoomVR_RigMatrix(m, leftorium)) return;
+	FDoomVRGear* gear = RigGear();
+	if (!gear) return;
+	const float u = sqrtf(m[0] * m[0] + m[1] * m[1] + m[2] * m[2]);
+	bool seen[2];
+	for (int k = 0; k < 2; ++k)
+	{
+		const auto& p = gear->pieces[k][leftorium ? 1 : 0];
+		float c[3];
+		for (int a = 0; a < 3; ++a) c[a] = m[a] * p.mid.X + m[4 + a] * p.mid.Y + m[8 + a] * p.mid.Z + m[12 + a];
+		const float d = sqrtf(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]), r = p.radius * u;
+		seen[k] = d <= r || acosf(std::clamp(-c[2] / d, -1.f, 1.f)) - asinf(r / d) < 72.f * 3.14159265f / 180.f;
+	}
+	if (!seen[0] && !seen[1]) return;
+	const FTextureID id = TexMan.CheckForTexture("doomvr/rig/holgear_shaded.png", ETextureType::Any, FTextureManager::TEXMAN_TryAny | FTextureManager::TEXMAN_ForceLookup);
+	FGameTexture* tex = id.isValid() ? TexMan.GetGameTexture(id) : nullptr;
+	if (!tex) return;
+
+	FColormap cm;
+	cm.Clear();
+	SetColor(state, di->Level, di->lightmode, light, 0, false, cm, 1.f, true);
+	state.SetRenderStyle(DefaultRenderStyle());
+	state.SetTextureMode(TM_NORMAL);
+	state.SetLightIndex(-1);
+	state.SetObjectColor(0xffffffff);
+	state.SetAddColor(0);
+	state.AlphaFunc(Alpha_GEqual, 0);
+	FHWModelRenderer renderer(di, state, -1);
+	gear->BuildVertexBuffer(&renderer);
+	VSMatrix world = renderer.GetViewToWorldMatrix();
+	world.multMatrix(m);
+	renderer.BeginDrawHUDModel(DefaultRenderStyle(), world, false, 0);
+	renderer.SetMaterial(tex, false, NO_TRANSLATION);
+	renderer.SetupFrame(gear, 0, 0, unsigned(gear->verts.size()), -1);
+	for (int k = 0; k < 2; ++k)
+	{
+		const auto& p = gear->pieces[k][leftorium ? 1 : 0];
+		if (seen[k]) renderer.DrawElements(int(p.count), size_t(p.first) * sizeof(unsigned));
+	}
+	renderer.EndDrawHUDModel(DefaultRenderStyle(), 0);
+	state.SetVertexBuffer(screen->mVertexData);
 }
 
 void HWDrawInfo::DrawVRHolsters(FRenderState& state)
@@ -1590,7 +1751,14 @@ void HWDrawInfo::DrawVRHolsters(FRenderState& state)
 	for (int i = 0; i <= 4; ++i) guns[i] = GunAt(pl, i);
 	AActor* held = Unpowered(pl->ReadyWeapon);
 
-	if (vr_phys_holster_card && gamestate == GS_LEVEL)
+	const bool rig = DoomVR_ShoulderRig();
+	if (rig && vr_phys_rig_card && gamestate == GS_LEVEL)
+	{
+		vr_phys_rig_card = false;
+		C_MidPrint(nullptr, FStringf("Shoulder rig: your one-handed gun is under your other arm,\nyour two-handed gun over your shoulder.\nReach there and squeeze grip. Squeeze there again to put it back.%s",
+		                             DoomVR_PlaceOpen(5) ? "\nTo reload, reach under your gun arm with your other hand." : "").GetChars());
+	}
+	else if (!rig && vr_phys_holster_card && gamestate == GS_LEVEL)
 	{
 		vr_phys_holster_card = false;
 		C_MidPrint(nullptr, guns[0] && guns[1]
@@ -1600,13 +1768,15 @@ void HWDrawInfo::DrawVRHolsters(FRenderState& state)
 	else if (vr_phys_body_card && vr_phys_body_slots && gamestate == GS_LEVEL && (guns[2] || guns[3] || guns[4]))
 	{
 		vr_phys_body_card = false;
-		C_MidPrint(nullptr, "Your other guns ride on your body too: over your other shoulder,\non your other hip and across your chest. Reach near one to see it.");
+		C_MidPrint(nullptr, rig ? "Your other guns ride on your body too: over your other shoulder\nand across your chest. Reach near one to see it."
+		                        : "Your other guns ride on your body too: over your other shoulder,\non your other hip and across your chest. Reach near one to see it.");
 	}
 
 	// The guns on the body, lit as where the player stands; glowing in reach.
 	FColormap cm;
 	cm.Clear();
 	const int light = pl->mo->Sector ? pl->mo->Sector->lightlevel : 192;
+	DrawRigGear(this, state, std::max(light, 96));
 	for (int i = 0; i <= 4; ++i)
 	{
 		AActor* gun = guns[i];
